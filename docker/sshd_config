@@ -1,0 +1,11 @@
+# Runs as the user mdspark, so it can log in only that user.
+Port 2222
+HostKey /home/mdspark/.ssh/id
+AuthorizedKeysFile /home/mdspark/.ssh/authorized_keys
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+AllowTcpForwarding no
+X11Forwarding no
+PidFile none

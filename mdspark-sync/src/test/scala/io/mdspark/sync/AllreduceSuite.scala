@@ -85,4 +85,10 @@ class AllreduceSuite extends munit.FunSuite {
       assertEquals(new String(t.broadcastBytes(s"r${t.rank}".getBytes, 0)), "r0")
     }
   }
+
+  test("the benchmark covers every topology and gives all ranks the same times") {
+    val results = InMemoryTransport.run(3)(AllreduceBench.run(_, values = 50, rounds = 5))
+    assertEquals(results.head.map(_.topology), Allreduce.Topologies)
+    assertEquals(results.distinct.size, 1)
+  }
 }

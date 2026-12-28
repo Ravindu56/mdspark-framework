@@ -1,0 +1,12 @@
+Host *
+  Port 2222
+  User mdspark
+  IdentityFile /home/mdspark/.ssh/id
+  IdentitiesOnly yes
+  BatchMode yes
+  ConnectTimeout 3
+  # Every rank of a job uses the job's key as its host key, so hosts are verified without a list.
+  StrictHostKeyChecking yes
+  UserKnownHostsFile /home/mdspark/.ssh/known_hosts
+  GlobalKnownHostsFile /dev/null
+  LogLevel ERROR

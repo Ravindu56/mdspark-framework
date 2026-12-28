@@ -28,6 +28,14 @@ fi
 # Recorded in the run manifest. Images have no git checkout and set the variable themselves.
 export MDSPARK_GIT_COMMIT="${MDSPARK_GIT_COMMIT:-$(git -C "$here" describe --always --dirty 2>/dev/null || echo unknown)}"
 
+# The entry point of a container leaves the values of its own environment here, because ranks that
+# mpirun starts over SSH do not see it.
+if [ -r "${HOME:-}/.mdspark-rank-env" ]; then . "$HOME/.mdspark-rank-env"; fi
+
+# UCX, which some builds of Open MPI load, handles SIGSEGV by ending the process. The JVM uses that
+# signal for its own work, so UCX must leave signals alone.
+export UCX_ERROR_SIGNALS=""
+
 mapfile -t options < "$here/bin/jvm.options"
 java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 exec "$java" "${options[@]}" "-Xmx$heap" -cp "$lib/*" io.mdspark.cli.Main "$@"

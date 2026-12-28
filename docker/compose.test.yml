@@ -1,0 +1,41 @@
+# Test cluster on one host, used by docker/test-cluster.sh. It is not a deployment: real stacks live
+# in mdspark-deploy.
+x-rank: &rank
+  volumes:
+    - ../mdspark-examples/src/test/resources/parity:/data/input:ro
+    - ${KEY_DIR:?}:/run/secrets/mdspark-ssh:ro
+    - shared:/data/shared
+    - results:/data/results
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  driver:
+    <<: *rank
+    image: ghcr.io/ravindu56/mdspark-driver:${TAG:?}
+    init: true
+    environment:
+      MDSPARK_NODE: test-host
+      MDSPARK_REQUESTED_CPU: "2"
+      MDSPARK_REQUESTED_MEMORY_MIB: ${DRIVER_MEMORY_MIB:-1024}
+    deploy:
+      replicas: ${DRIVERS:-4}
+      resources:
+        limits: { cpus: "2", memory: "${DRIVER_MEMORY_MIB:-1024}m" }
+    memswap_limit: ${DRIVER_MEMORY_MIB:-1024}m # equal to the memory limit: no swap
+  coordinator:
+    <<: *rank
+    image: ghcr.io/ravindu56/mdspark-coordinator:${TAG:?}
+    init: true
+    profiles: [job]
+    environment:
+      MDSPARK_DRIVER_HOSTS: ${DRIVER_HOSTS:?}
+      SPARK_DRIVER_MEMORY: 512m
+      SLOTS_OVERRIDE: "2"
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 1g }
+
+volumes:
+  shared:
+  results:

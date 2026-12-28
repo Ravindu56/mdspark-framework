@@ -48,10 +48,15 @@ trait IterativeWorkload {
 
   /** Names of the change and objective columns in the metrics file. */
   def metricNames: (String, String)
+
+  /** Named as in the job specification (contract C2). */
   def parameters: Seq[(String, Any)]
 
   def load(spark: SparkContext, partition: Path): DriverData
   def updateLength(stateLength: Int): Int
+
+  /** Feature columns of the data behind a state of this length. */
+  def features(stateLength: Int): Int
 
   /** The state after `iteration`, which counts from 1 to `maxIterations`. */
   def nextState(

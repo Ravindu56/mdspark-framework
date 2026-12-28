@@ -2,7 +2,7 @@
 
 JVM-native multi-driver execution framework for Apache Spark: a root coordinator, N independent Spark drivers, per-iteration cross-driver model synchronization, and workload-aware CPU and memory allocation.
 
-> **Status: M1 in progress.** K-Means, logistic regression (synchronous Allreduce) and WordCount run over MPI and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
+> **Status: M2 in progress.** K-Means, logistic regression (synchronous Allreduce) and WordCount run over MPI, also in containers, and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
 
 ## Quick start
 
@@ -18,12 +18,26 @@ mpirun --bind-to none --oversubscribe -np 3 bin/mdspark-rank run \
 
 Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two drivers. Each run writes `run_manifest.json` and one metrics CSV per rank; WordCount also writes `wordcount_result.tsv`. `SPARK_DRIVER_MEMORY` sets a driver's heap, `MDSPARK_COORDINATOR_MEMORY` the coordinator's, `SLOTS_OVERRIDE` its Spark cores, and `MPJ_SHARED_STORAGE` the folder that all ranks can read. Run `bin/mdspark-rank` without arguments for all options.
 
+### In containers
+
+```bash
+sbt stage
+tag="$(STAGE=0 docker/build.sh | tail -1)"   # builds from a clean checkout only
+docker/test-cluster.sh "$tag"                # a coordinator and 4 drivers on this host
+```
+
+[mdspark-deploy](https://github.com/Ravindu56/mdspark-deploy) has the stacks for real use, and the [container interface](mdspark-api/contracts/runtime/v1/images.md) describes the images.
+
+### Run records
+
+Every run, successful or not, adds one line to `runs.jsonl` in its output folder ([contract C3](mdspark-api/contracts/metrics/v1/run-record.schema.json)): versions, dataset, limits, usage per driver and times per iteration. Limits and usage are measured in containers only. Use `--experiment`, `--repetition` and `--pilot` to label a run.
+
 ## Not built yet
 
 - The parameter server and FedAvg
-- Checkpoints, and support for the [contract drafts](mdspark-api/contracts/README.md): the job file, run records and runtime metrics
-- `mdspark-allocator`, `mdspark-metrics` and `mdspark-operator`
-- Container images. Everything so far was run on one host.
+- Checkpoints, the job file (C2) and the metrics endpoint (C4) of the [contract drafts](mdspark-api/contracts/README.md)
+- `mdspark-allocator` and `mdspark-operator`
+- Published images. Everything so far was run on one host.
 
 ## Where this repo fits
 
@@ -62,7 +76,7 @@ This repo is also the **source of truth for every cross-repo contract** (`mdspar
 | Build | sbt, one multi-project build and one version |
 | Cross-driver transport | Own wrapper over the Open MPI C library (`mpirun`); gRPC as last-resort fallback |
 
-The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([ADR 0001](docs/adr/0001-own-mpi-wrapper.md)). It is tested with 4.1.6; 5.0.x is still to be tested.
+The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([ADR 0001](docs/adr/0001-own-mpi-wrapper.md)). It is tested with 4.1.6 on a host and 5.0.7 in containers.
 
 ## Roadmap
 
@@ -79,7 +93,7 @@ The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([AD
 ## Documentation
 
 - [Base specification](docs/specs/mdspark-base-spec.md): architecture, contracts, module design, evaluation plan, milestones and the 16 settled decisions.
-- `docs/adr/`: architecture decision records (0001 and 0002 so far).
+- `docs/adr/`: architecture decision records (0001 to 0003 so far).
 
 ## Contributing
 

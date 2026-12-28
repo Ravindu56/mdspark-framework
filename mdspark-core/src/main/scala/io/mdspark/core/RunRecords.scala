@@ -59,11 +59,11 @@ object RunRecords {
           ): _*
         ),
         "dataset" -> describe(config.input, dataset),
-        "rows_used" -> result.rowsUsed,
-        "dropped_rows" -> (dataset.rows - result.rowsUsed),
+        "rows_used" -> result.totalRows,
+        "dropped_rows" -> (dataset.rows - result.totalRows),
         "iterations_run" -> result.iterations.size,
-        "converged" -> result.converged,
-        "final_objective" -> result.finalObjective,
+        "converged" -> result.hasConverged,
+        "final_objective" -> result.objective,
         "total_time_s" -> result.totalTime,
         "final_state" -> result.state,
         "statistics" -> result.statistics

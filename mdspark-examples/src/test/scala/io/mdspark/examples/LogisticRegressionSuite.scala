@@ -48,11 +48,11 @@ class LogisticRegressionSuite extends SparkSuite {
         tolerance = expected.get("tol").asDouble
       )
       assertClose(result.state.toSeq, numbers(expected.get("final_state")), 1e-9)
-      assertEquals(result.converged, expected.get("converged").asBoolean)
+      assertEquals(result.hasConverged, expected.get("converged").asBoolean)
       // The prototype records the loss after each step, this framework the loss before it.
       val losses = result.iterations.map(_.objective).tail
       val epochs = expected.get("epochs_run").asInt
-      assertEquals(result.iterations.size, if (result.converged) epochs + 1 else epochs)
+      assertEquals(result.iterations.size, if (result.hasConverged) epochs + 1 else epochs)
       assertClose(losses, numbers(expected.get("losses")).take(losses.size), 1e-6)
     }
   }
@@ -68,7 +68,7 @@ class LogisticRegressionSuite extends SparkSuite {
 
   test("the intercept lowers the loss and is zero when switched off") {
     val (on, off) = (run(LogisticRegression(0.5)), run(LogisticRegression(0.5, intercept = false)))
-    assert(on.finalObjective < off.finalObjective)
+    assert(on.objective < off.objective)
     assertEquals(off.state.last, 0.0)
   }
 

@@ -18,7 +18,7 @@ lazy val common = Seq(
 )
 
 lazy val root = (project in file("."))
-  .aggregate(api, sync, core, examples, cli)
+  .aggregate(api, metrics, sync, core, examples, cli)
   .settings(name := "mdspark", publish / skip := true)
 
 lazy val api = (project in file("mdspark-api")).settings(common, name := "mdspark-api")
@@ -26,8 +26,14 @@ lazy val api = (project in file("mdspark-api")).settings(common, name := "mdspar
 lazy val sync =
   (project in file("mdspark-sync")).dependsOn(api).settings(common, name := "mdspark-sync")
 
+// The version that Spark brings, so that the runtime classpath holds one Jackson.
+val jackson = "com.fasterxml.jackson.core" % "jackson-databind" % "2.21.2"
+
+lazy val metrics = (project in file("mdspark-metrics"))
+  .settings(common, name := "mdspark-metrics", libraryDependencies += jackson)
+
 lazy val core = (project in file("mdspark-core"))
-  .dependsOn(api)
+  .dependsOn(api, metrics)
   .settings(common, name := "mdspark-core", libraryDependencies += sparkCore)
 
 lazy val examples = (project in file("mdspark-examples"))

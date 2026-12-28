@@ -38,7 +38,22 @@ One laptop, JDK 25.0.5, Spark 4.2.0, Open MPI 4.1.6, all ranks on the same host:
 - Every JVM needs `--enable-native-access=ALL-UNNAMED` (see `bin/jvm.options`).
 - Only the thread that created the transport may call it.
 
-## Still to check
+## Check across containers
 
-- Open MPI 5.0.x, the version in the specification.
-- `mpirun` across containers, and an Allreduce of 1,000,000 doubles there (spec §4.7).
+Done on 28 December 2026 with `docker/test-cluster.sh`: Open MPI 5.0.7, JDK 25.0.5 and Spark 4.2.0,
+with a coordinator and four drivers in five containers on one laptop.
+
+- An Allreduce of 1,000,000 doubles gives the exact sum with star, ring, tree and `MPI_Allreduce`.
+- K-Means and logistic regression, each with a Spark session on every driver, match the prototype in
+  all four topologies. WordCount gives identical counts.
+- A killed driver, and a driver that exceeds its memory limit, end the job with an error.
+
+Open MPI 5.0.7 from Debian needed three measures that 4.1.6 did not:
+
+- It loads UCX, which ends the process on SIGSEGV. The JVM uses that signal for its own work, so
+  `bin/mdspark-rank` sets `UCX_ERROR_SIGNALS` to an empty value.
+- `mpirun` sometimes returned 0 after a driver's container had disappeared. The entry point of the
+  image therefore also checks that rank 0 reported success.
+- `mpirun` can kill rank 0 without warning in that case. The entry point then writes the run record.
+
+Several physical hosts are still to be checked (M3).
