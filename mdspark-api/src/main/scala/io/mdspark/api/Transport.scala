@@ -9,6 +9,9 @@ trait Transport {
   def rank: Int
   def size: Int
 
+  /** Name and version of the library that carries the messages. */
+  def library: String
+
   /** Element-wise sum over all ranks. Every rank passes an array of the same length. */
   def allreduceSum(values: Array[Double]): Array[Double]
 

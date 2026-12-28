@@ -81,6 +81,7 @@ object InMemoryTransport {
 
   private final class Rank(val rank: Int, shared: Shared) extends Transport {
     override def size: Int = shared.size
+    override def library: String = "in-memory"
 
     /** Every rank publishes a value, then reads all of them. */
     private def exchange[A](value: AnyRef)(read: Array[AnyRef] => A): A = {

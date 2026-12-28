@@ -213,10 +213,10 @@ The schema is the draft of [C2](../../mdspark-api/contracts/job/v1/job.schema.js
 | Operator | Java | Java Operator SDK or fabric8 client |
 | Licence | Apache-2.0 | Open MPI's BSD-style licence is compatible |
 
-**Open MPI integration spike (before M1).** The wrapper works with Spark on one host (ADR 0001). The checks across containers remain:
+**Open MPI integration spike (before M1).** Passed on 28 Dec 2026, on one host with 5 containers (ADR 0001). The check:
 
 - Base image: Open MPI 5.0.x, JDK 25 and Spark 4.2.0.
-- 4 containers started by `mpirun` from a hostfile. Each rank opens a SparkSession and runs an Allreduce of 1,000,000 doubles via star, ring and the native `allReduce`, checked against a local sum.
+- 4 containers started by `mpirun` from a hostfile. Each rank opens a SparkSession and runs an Allreduce of 1,000,000 doubles via star, ring and the native `allReduce`, checked against the exact sum. `docker/test-cluster.sh` runs this in CI, with the Allreduce and the Spark jobs as separate steps.
 - Pass: correct results. Fail: adopt the gRPC fallback and record the reason in an ADR.
 
 **Launching.** `mpirun` starts every rank over SSH, so the images run `sshd`, share a key and run ranks as a non-root user. On Swarm, a launcher service builds the hostfile from Swarm DNS names. On Kubernetes, the operator creates a Volcano Job with the `mpi` plugin, which sets up SSH and per-task host files. The Kubeflow MPI Operator would also work, because it uses standard `mpirun`.
@@ -402,9 +402,9 @@ There are seven milestones, M0–M6. M0–M5 make up the EC6070 deliverable, and
 
 ## 10. Decisions
 
-All 16 decisions were settled on 15 Nov 2026; record each one as an ADR in `mdspark-framework/docs/adr/`. Three follow-up items came out of them:
+All 16 decisions were settled on 15 Nov 2026; ADR 0001 records D6 and ADR 0003 the others. Three follow-up items came out of them:
 
-- [ ] Open MPI integration spike before M1: JDK 25, Spark 4.2.0 and `mpirun` across containers (§4.7). One host passes.
+- [x] Open MPI integration spike: JDK 25, Spark 4.2.0 and `mpirun` across containers (§4.7). Passed on one host; several hosts follow in M3.
 - [x] Choose the JDK for all images: 25 (ADR 0001).
 - [ ] Set the B0 parity tolerance after the first parity run, because B0 also differs in Spark version if the prototype used an older Spark.
 

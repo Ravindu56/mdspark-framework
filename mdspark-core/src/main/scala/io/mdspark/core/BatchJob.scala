@@ -21,8 +21,22 @@ final case class BatchResult(
     computeTime: Double,
     barrierWait: Double,
     gatherTime: Double,
-    totalTime: Double
-)
+    totalTime: Double,
+    dataset: Option[Partitions],
+    readyAtMs: Long,
+    finishedAtMs: Long,
+    processingTime: Double
+) extends FinishedRun {
+  override def rowsUsed: Option[Long] = dataset.map(_.rows)
+  override def features: Option[Int] = None
+  override def localRows: Option[Long] = None
+  override def loadTimeMs: Option[Double] = None
+  override def stateBytes: Option[Long] = None
+  override def converged: Option[Boolean] = None
+  override def iterationsRun: Int = 1
+  override def finalObjective: Option[Double] = None
+  override def records: Seq[IterationRecord] = Nil
+}
 
 /** The coordinator (rank 0) and driver (ranks 1 to N) sides of a batch job. */
 object BatchJob {
@@ -39,6 +53,7 @@ object BatchJob {
     try {
       val context = shard.map(_ => spark())
       transport.barrier() // every driver is ready (MDS-EXE-007)
+      val readyAtMs = System.currentTimeMillis()
 
       val computeStarted = System.nanoTime()
       val local = shard.fold(
@@ -60,8 +75,18 @@ object BatchJob {
         }
       val gatherTime = seconds(gatherStarted)
 
-      val result =
-        BatchResult(sums, local.length, computeTime, barrierWait, gatherTime, seconds(started))
+      val result = BatchResult(
+        sums,
+        local.length,
+        computeTime,
+        barrierWait,
+        gatherTime,
+        seconds(started),
+        shard.left.toOption,
+        readyAtMs,
+        System.currentTimeMillis(),
+        processingTime = seconds(computeStarted)
+      )
       RunRecords.writeBatchRank(config.output, workload.name, transport.rank, result)
       shard.left.foreach { partitions =>
         RunRecords.writeSums(config.output, workload.name, sums)

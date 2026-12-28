@@ -57,8 +57,8 @@ class KMeansSuite extends SparkSuite {
     val shifts = expected.get("shifts").elements.asScala.map(_.asDouble).toSeq
     assertEquals(result.iterations.size, shifts.size)
     shifts.zip(result.iterations).foreach { case (e, a) => assertEqualsDouble(a.change, e, 1e-7) }
-    assertEquals(result.converged, expected.get("converged").asBoolean)
-    assertEqualsDouble(result.finalObjective, expected.get("final_wcss").asDouble, 1e-3)
+    assertEquals(result.hasConverged, expected.get("converged").asBoolean)
+    assertEqualsDouble(result.objective, expected.get("final_wcss").asDouble, 1e-3)
   }
 
   test("the driver count and topology do not change the model") {
@@ -75,12 +75,12 @@ class KMeansSuite extends SparkSuite {
     val input = csv(clusters)
     val (a, b) = (run(input, 2)._1, run(input, 2)._1)
     assertEquals(a.state.toSeq, b.state.toSeq)
-    assert(a.converged)
+    assert(a.hasConverged)
   }
 
   test("bad rows are dropped and counted, and partitions are cleaned up") {
     val (result, out) = run(csv(clusters, "oops,1\n1,2,3\nNaN,1\n"), 2)
-    assertEquals(result.rowsUsed, 600L)
+    assertEquals(result.totalRows, 600L)
     val manifest = new ObjectMapper().readTree(out.resolve("run_manifest.json").toFile)
     assertEquals(manifest.get("dropped_rows").asInt, 3)
     assertEquals(Files.list(out.resolve("shared/partitions")).count(), 0L)

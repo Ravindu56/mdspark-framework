@@ -13,6 +13,7 @@ final class MpiTransport extends Transport {
   MpiLibrary.init()
   val rank: Int = MpiLibrary.rank()
   val size: Int = MpiLibrary.size()
+  val library: String = MpiLibrary.version()
 
   /** Runs `body` with native memory that is freed afterwards. */
   private def native[A](body: Arena => A): A = {

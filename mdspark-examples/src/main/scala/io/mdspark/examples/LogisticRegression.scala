@@ -29,8 +29,13 @@ final case class LogisticRegression(
   override def stopRule: StopRule = StopRule.ObjectiveChange
   override def metricNames: (String, String) = ("loss_change", "global_loss")
   override def parameters: Seq[(String, Any)] =
-    Seq("lr" -> learningRate, "reg" -> regularisation, "intercept" -> intercept)
+    Seq(
+      "learningRate" -> learningRate,
+      "regularisation" -> regularisation,
+      "intercept" -> intercept
+    )
   override def updateLength(stateLength: Int): Int = stateLength + 2
+  override def features(stateLength: Int): Int = stateLength - 1
   override def load(spark: SparkContext, partition: Path): DriverData =
     LogisticRegressionData.load(spark, partition)
 

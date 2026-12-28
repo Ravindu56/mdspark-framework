@@ -1,5 +1,7 @@
 package io.mdspark.cli
 
+import io.mdspark.metrics.Experiment
+
 class MainSuite extends munit.FunSuite {
   private val minimal = Seq("run", "--workload", "kmeans", "--input", "in.csv")
   private def error(args: String*): String = Main.parse(args, Map.empty).swap.getOrElse("")
@@ -39,5 +41,21 @@ class MainSuite extends munit.FunSuite {
     val job = Main.parse(args ++ Seq("--output", "out"), Map.empty).toOption.get.job
     assertEquals(job.asInstanceOf[Main.Batch].config.output.toString, "out")
     assert(error(args ++ Seq("--topology", "star"): _*).contains("--topology"))
+  }
+
+  test("bench options") {
+    assertEquals(
+      Main.parse(Seq("bench", "--values", "8"), Map.empty).map(_.job),
+      Right(Main.Bench(8, 20))
+    )
+    assert(error("bench", "--input", "a").contains("--input"))
+    assert(error("bench", "--rounds", "0").contains("--rounds"))
+  }
+
+  test("experiment options") {
+    val args = minimal ++ Seq("--repetition", "2")
+    assert(error(args: _*).contains("--experiment"))
+    val options = Main.parse(args ++ Seq("--experiment", "E1"), Map.empty).toOption.get
+    assertEquals(options.experiment, Some(Experiment("E1", 2, pilot = false)))
   }
 }

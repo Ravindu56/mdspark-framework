@@ -31,12 +31,27 @@ final case class JobResult(
     state: Array[Double],
     statistics: Array[Double],
     iterations: Seq[IterationRecord],
-    converged: Boolean,
-    finalObjective: Double,
-    rowsUsed: Long,
+    hasConverged: Boolean,
+    objective: Double,
+    totalRows: Long,
     loadTime: Double,
-    totalTime: Double
-)
+    totalTime: Double,
+    dataset: Option[Partitions],
+    localRows: Option[Long],
+    readyAtMs: Long,
+    finishedAtMs: Long,
+    processingTime: Double,
+    featureCount: Int
+) extends FinishedRun {
+  override def rowsUsed: Option[Long] = Some(totalRows)
+  override def features: Option[Int] = Some(featureCount)
+  override def loadTimeMs: Option[Double] = Some(loadTime * 1000)
+  override def stateBytes: Option[Long] = Some(state.length * 8L)
+  override def converged: Option[Boolean] = Some(hasConverged)
+  override def iterationsRun: Int = iterations.size
+  override def finalObjective: Option[Double] = Some(objective)
+  override def records: Seq[IterationRecord] = iterations
+}
 
 /** The coordinator (rank 0) and driver (ranks 1 to N) sides of an iterative job (spec §4.2). */
 object IterativeJob {
@@ -52,8 +67,10 @@ object IterativeJob {
     val coordinator = transport.rank == 0
     val started = System.nanoTime()
     val shard = Shards.distribute(transport, config.input, config.sharedStorage)
-    val data = shard.toOption.map { path =>
-      val context = spark()
+    val context = shard.toOption.map(_ => spark())
+    transport.barrier() // every driver has a Spark session
+    val readyAtMs = System.currentTimeMillis()
+    val data = shard.toOption.zip(context).map { case (path, context) =>
       val loadStarted = System.nanoTime()
       val loaded = workload.load(context, path)
       (loaded, seconds(loadStarted))
@@ -78,6 +95,7 @@ object IterativeJob {
       def localUpdate(at: Array[Double]): Array[Double] =
         data.fold(new Array[Double](updateLength))(_._1.localUpdate(at))
 
+      val loopStarted = System.nanoTime()
       val records = Seq.newBuilder[IterationRecord]
       var iteration = 0
       var converged = false
@@ -115,6 +133,8 @@ object IterativeJob {
         )
       }
       val totalTime = seconds(started)
+      val processingTime = seconds(loopStarted)
+      val finishedAtMs = System.currentTimeMillis()
 
       // Outside the timed section: the loop's objective belongs to the state before the last step.
       val finalUpdate = sync.sync(localUpdate(state))
@@ -129,7 +149,13 @@ object IterativeJob {
         finalObjective,
         rowsUsed,
         loadTime,
-        totalTime
+        totalTime,
+        shard.left.toOption,
+        data.map(_._1.rows),
+        readyAtMs,
+        finishedAtMs,
+        processingTime,
+        workload.features(state.length)
       )
       RunRecords.writeRank(config.output, workload, transport.rank, result)
       shard.left.foreach { p =>
