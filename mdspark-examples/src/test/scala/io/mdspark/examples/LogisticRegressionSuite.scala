@@ -62,7 +62,7 @@ class LogisticRegressionSuite extends SparkSuite {
     val input = Files.write(Files.createTempFile("odd", ".csv"), lines)
     val workload = LogisticRegression(0.5)
     val reference = run(workload, 1, input).state.toSeq
-    for ((drivers, topology) <- Seq((2, "star"), (3, "native")))
+    for ((drivers, topology) <- (2, "star") +: Allreduce.Topologies.map((3, _)))
       assertClose(run(workload, drivers, input, topology = topology).state.toSeq, reference, 1e-12)
   }
 

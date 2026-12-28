@@ -20,7 +20,7 @@ class MainSuite extends munit.FunSuite {
   test("bad input is refused with the option's name") {
     assert(error("run", "--workload", "kmeans").contains("--input"))
     assert(error(minimal ++ Seq("--k", "0"): _*).contains("--k"))
-    assert(error(minimal ++ Seq("--topology", "ring"): _*).contains("ring"))
+    assert(error(minimal ++ Seq("--topology", "mesh"): _*).contains("mesh"))
     assert(error(minimal ++ Seq("--clusters", "3"): _*).contains("--clusters"))
     assert(error(minimal :+ "--k": _*).contains("--k"))
     assert(error(minimal ++ Seq("--lr", "0.1"): _*).contains("--lr"))

@@ -22,6 +22,11 @@ trait Transport {
   /** Receives exactly `length` values from `source`. */
   def receive(length: Int, source: Int): Array[Double]
 
+  /** Sends to `dest` and receives `length` values from `source` at the same time. Use it where
+    * ranks send in a circle: with separate calls, all of them could wait in `send`.
+    */
+  def sendReceive(values: Array[Double], dest: Int, length: Int, source: Int): Array[Double]
+
   /** Pairs with `receiveBytes`, which learns the length from the message. */
   def sendBytes(bytes: Array[Byte], dest: Int): Unit
   def receiveBytes(source: Int): Array[Byte]

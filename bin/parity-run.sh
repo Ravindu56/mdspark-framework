@@ -12,7 +12,7 @@ run() { # name, then the options of the run
     --output "$out/$name" --shared "$out/$name/shared" "$@"
 }
 
-for topology in star native; do
+for topology in star ring tree native; do
   run "kmeans-$topology" --workload kmeans --topology "$topology" --k 3 --max-iter 10 \
     --input $data/kmeans/points.csv --initial $data/kmeans/initial.csv
   python3 bin/check-parity.py $data/kmeans/expected.json "$out/kmeans-$topology/run_manifest.json"
