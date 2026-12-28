@@ -21,7 +21,7 @@ Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two 
 ## Not built yet
 
 - The parameter server and FedAvg
-- Checkpoints, the job-specification file and the contracts
+- Checkpoints, and support for the [contract drafts](mdspark-api/contracts/README.md): the job file, run records and runtime metrics
 - `mdspark-allocator`, `mdspark-metrics` and `mdspark-operator`
 - Container images. Everything so far was run on one host.
 

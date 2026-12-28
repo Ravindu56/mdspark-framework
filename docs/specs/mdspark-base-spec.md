@@ -44,7 +44,7 @@ Each arrow that crosses a repo boundary is a versioned contract from §3. §4.2 
 
 ## 3. Cross-repo contracts and versioning
 
-Every interface that crosses a repository boundary is written once, as a versioned file in `mdspark-framework/mdspark-api/contracts/`. The other repos pin a version of that file and test against it.
+Every interface that crosses a repository boundary is written once, as a versioned file in `mdspark-framework/mdspark-api/contracts/`. The other repos pin a version of that file and test against it. The first drafts exist; their [README](../../mdspark-api/contracts/README.md) lists the points to review.
 
 | Contract | Source of truth | Format | Producer | Consumers |
 | --- | --- | --- | --- | --- |
@@ -184,13 +184,15 @@ apiVersion: mdspark.io/v1
 kind: MultiDriverJob
 metadata: { name: kmeans-1g-4d }
 spec:
-  workload: { class: io.mdspark.examples.KMeans, params: { k: 8, maxIter: 30, tol: 1e-4 } }
-  data: { uri: file:///data/kmeans/1g.parquet, partitioning: by-file }
+  workload: { name: kmeans, params: { k: 8, maxIter: 30, tol: 1.0e-4, seed: 42 } }
+  data: { uri: "file:///data/input/kmeans-1g.csv", format: csv }
   drivers: 4
   sync: { strategy: allreduce, topology: star, checkpointEvery: 5 }
-  allocation: { mode: predicted, fallback: { cpu: 2, memoryMb: 2048 } }
-  experiment: { id: E2-kmeans-scaling, repeat: 3 }
+  allocation: { mode: predicted, fallback: { cpu: 2, memoryMib: 2048 } }
+  experiment: { id: E2-kmeans-scaling, repeat: 3, pilot: true }
 ```
+
+The schema is the draft of [C2](../../mdspark-api/contracts/job/v1/job.schema.json).
 
 ### 4.6 Tests
 
@@ -253,19 +255,20 @@ Request and response:
 // POST /v1/predict
 { "algorithm": "kmeans", "dataset_bytes": 1073741824, "rows": 12000000,
   "features": 20, "iterations": 30, "k": 8, "drivers": 4,
-  "sync_strategy": "allreduce" }
+  "cores_per_driver": 2, "sync_strategy": "allreduce" }
 
 // 200 OK
-{ "model_version": "gbm-q-2026.11.1",
+{ "model_version": "gbm-q-2026.12.1", "status": "ok", "reasons": [],
   "cpu_cores": { "p50": 1.6, "upper": 2.4, "quantile": 0.90 },
-  "memory_mb": { "p50": 1800, "upper": 2600, "quantile": 0.90 },
-  "out_of_range": false, "out_of_range_features": [] }
+  "memory_mib": { "p50": 1800, "upper": 2600, "quantile": 0.90 } }
 ```
+
+`status` is `ok`, `out_of_range` or `unsupported`. The [C1 draft](../../mdspark-api/contracts/predictor/v1/openapi.yaml) defines them.
 
 ### 5.2 Model requirements
 
 - Each prediction gives a median and an upper quantile (p90, D13) for CPU p95 and peak memory.
-- `out_of_range` is true when any input lies outside the training feature ranges recorded in the model card. The allocator must not trust an extrapolated value silently.
+- `status` is `out_of_range` when any input lies outside the training feature ranges recorded in the model card. The allocator must not trust an extrapolated value silently.
 - Acceptance gate for a new active model: upper-bound coverage of at least 90% on held-out runs, for each algorithm, for both CPU and memory. The prototype predictor reached 75% for K-Means CPU p95.
 - Models are trained only on runs in which Docker or Kubernetes limits were actually enforced. The prototype's data collection did not enforce memory caps.
 
@@ -420,7 +423,7 @@ All 16 decisions were settled on 15 Nov 2026; record each one as an ADR in `mdsp
 | D11 | Experiments location | `mdspark-deploy/experiments` | §6 |
 | D12 | Primary predictor model | Quantile GBM / regression | An LSTM is optional, as a comparison only |
 | D13 | Upper-bound quantile | p90 | Matches the 90% coverage gate |
-| D14 | Allocator policy | Upper bound + 10% headroom; static fallback when `out_of_range` is true | mdspark-allocator |
+| D14 | Allocator policy | Upper bound + 10% headroom; static fallback when the status is `out_of_range` or `unsupported` | mdspark-allocator |
 | D15 | Gang scheduler | Volcano (PodGroup minMember); Volcano Job also launches `mpirun` | M6 |
 | D16 | Licence | Apache-2.0 | LICENSE file in all three repos |
 
