@@ -19,7 +19,7 @@ private[examples] object Block {
     * numbers, are dropped.
     */
   def load(spark: SparkContext, partition: Path): (RDD[Block], Int) = {
-    val lines = spark.textFile(partition.toUri.toString)
+    val lines = Lines.read(spark, partition)
     val columns = lines.take(1).headOption.map(_.split(",", -1).length).getOrElse(0)
     val blocks = lines
       .mapPartitions { it =>

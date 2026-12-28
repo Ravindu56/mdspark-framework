@@ -12,8 +12,8 @@ object WordCount extends BatchWorkload {
   override def name: String = "wordcount"
 
   override def localSums(spark: SparkContext, partition: Path): Array[(String, Long)] =
-    spark
-      .textFile(partition.toUri.toString)
+    Lines
+      .read(spark, partition)
       .flatMap(words)
       .map(word => (word, 1L))
       .reduceByKey(_ + _)
