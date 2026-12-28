@@ -11,9 +11,9 @@ First review: done on 28 December 2026. Second review: open.
 | --- | --- | --- |
 | C1 Predictor API | `predictor/v1/openapi.yaml` | No |
 | C2 Job specification | `job/v1/job.schema.json` | No; the CLI takes options |
-| C3 Run record | `metrics/v1/run-record.schema.json` | No; it writes `run_manifest.json` and CSV files |
+| C3 Run record | `metrics/v1/run-record.schema.json` | Yes, except `serialize_ms` and predicted allocation |
 | C4 Runtime metrics | `metrics/v1/prometheus.md` | No |
-| C5 Container interface | `runtime/v1/images.md` | Environment variables and exit codes only |
+| C5 Container interface | `runtime/v1/images.md` | Yes, except the metrics port |
 
 C6, the wire protocol for gRPC, is not written. It is needed only if the gRPC fallback replaces MPI.
 
@@ -43,6 +43,8 @@ These differ from the sketches in the base specification, or were left open ther
 6. **C2 accepts settings that the framework does not have yet:** `parameter-server`, `fedavg`,
    `none`, checkpoints, `s3a://` and predicted allocation. It must refuse them with a clear message
    until they exist.
-7. **C3 `sync_ms` leaves out the barrier wait,** as the formula in spec §8 needs. The CSV files of
-   today include the wait in `sync_time_s`.
+7. **C3 `sync_ms` leaves out the barrier wait,** as the formula in spec §8 needs. The CSV files
+   still include the wait in `sync_time_s`.
 8. **C5 uses one build for the coordinator and driver images.**
+9. **C3 lets a failed run leave out what it did not measure.** A job can fail before the dataset is
+   read, so the dataset's size and checksum may be null and the list of drivers empty.

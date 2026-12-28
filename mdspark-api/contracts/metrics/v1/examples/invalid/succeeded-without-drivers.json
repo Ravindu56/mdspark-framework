@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "run_id": "20261228T063000-1a2b3c4d",
+  "written_at": "2026-12-28T06:30:12Z",
+  "outcome": "succeeded",
+  "error": null,
+  "versions": {
+    "framework": "0.1.0",
+    "framework_commit": "e9c1161",
+    "predictor": null,
+    "deploy": "0.1.0",
+    "spark": "4.2.0",
+    "java": "25.0.5",
+    "mpi": "Open MPI 5.0.8"
+  },
+  "experiment": {
+    "id": "E2-kmeans-scaling",
+    "repetition": 1,
+    "pilot": false
+  },
+  "workload": {
+    "name": "kmeans",
+    "params": {
+      "k": 3,
+      "maxIter": 2,
+      "tol": 0.0001,
+      "seed": 42
+    }
+  },
+  "dataset": {
+    "uri": "file:///data/input/kmeans.csv",
+    "bytes": 21000,
+    "md5": "00000000000000000000000000000000",
+    "rows": 1000,
+    "rows_used": 1000,
+    "features": 3
+  },
+  "sync": {
+    "strategy": "allreduce",
+    "topology": "star"
+  },
+  "allocation": {
+    "mode": "static",
+    "source": "static",
+    "reason": null,
+    "prediction": null
+  },
+  "timing": {
+    "startup_ms": 2100,
+    "load_ms": 640,
+    "processing_ms": 69,
+    "total_ms": 2900
+  },
+  "result": {
+    "converged": false,
+    "iterations": 2,
+    "objective": 8382.9
+  },
+  "drivers": [],
+  "iterations": [
+    {
+      "rank": 1,
+      "iteration": 1,
+      "compute_ms": 30.5,
+      "sync_ms": 2.1,
+      "barrier_wait_ms": 1.4,
+      "total_ms": 34.2,
+      "serialize_ms": null,
+      "state_bytes": 72,
+      "change": 5.1,
+      "objective": 8999.0
+    },
+    {
+      "rank": 2,
+      "iteration": 1,
+      "compute_ms": 30.5,
+      "sync_ms": 2.1,
+      "barrier_wait_ms": 1.4,
+      "total_ms": 34.2,
+      "serialize_ms": null,
+      "state_bytes": 72,
+      "change": 5.1,
+      "objective": 8999.0
+    },
+    {
+      "rank": 1,
+      "iteration": 2,
+      "compute_ms": 30.5,
+      "sync_ms": 2.1,
+      "barrier_wait_ms": 1.4,
+      "total_ms": 34.2,
+      "serialize_ms": null,
+      "state_bytes": 72,
+      "change": 2.55,
+      "objective": 8998.0
+    },
+    {
+      "rank": 2,
+      "iteration": 2,
+      "compute_ms": 30.5,
+      "sync_ms": 2.1,
+      "barrier_wait_ms": 1.4,
+      "total_ms": 34.2,
+      "serialize_ms": null,
+      "state_bytes": 72,
+      "change": 2.55,
+      "objective": 8998.0
+    }
+  ]
+}
