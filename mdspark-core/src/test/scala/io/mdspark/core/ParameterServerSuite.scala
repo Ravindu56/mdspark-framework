@@ -2,12 +2,18 @@ package io.mdspark.core
 
 import java.nio.file.{Files, Path}
 
-import org.apache.spark.SparkContext
+import org.apache.spark.{SparkConf, SparkContext}
 
 import io.mdspark.core.ParameterServer.Reply
 import io.mdspark.sync.{Allreduce, InMemoryTransport}
 
 class ParameterServerSuite extends munit.FunSuite {
+  // The workload below does not use it, but the job asks Spark for its cached rows.
+  private lazy val spark = new SparkContext(
+    new SparkConf().setMaster("local[1]").setAppName("test").set("spark.ui.enabled", "false")
+  )
+  override def beforeAll(): Unit = { spark; () }
+  override def afterAll(): Unit = spark.stop()
 
   /** The state and the objective are the sum of the drivers' updates. */
   private case class Sum(
@@ -139,7 +145,7 @@ class ParameterServerSuite extends munit.FunSuite {
       mode = SyncMode.ParameterServer(bound)
     )
     InMemoryTransport.run(4) { t =>
-      IterativeJob.run(t, Allreduce("star", t), workload, config, () => null)
+      IterativeJob.run(t, Allreduce("star", t), workload, config, () => spark)
     }
   }
 

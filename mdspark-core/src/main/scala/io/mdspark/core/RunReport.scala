@@ -82,6 +82,7 @@ final class RunReport(
         usage,
         run.loadTimeMs,
         run.stateBytes,
+        run.cacheOnDiskMib,
         run.records.map(times)
       )
       transport.sendBytes(RunRecord.encode(report), 0)
@@ -135,6 +136,9 @@ trait FinishedRun {
   /** None if the workload reads and computes in one pass. */
   def loadTimeMs: Option[Double]
   def stateBytes: Option[Long]
+
+  /** Cached rows on disk at the end of the training. None if the workload caches nothing. */
+  def cacheOnDiskMib: Option[Double]
 
   /** When every driver had a Spark session, in epoch milliseconds. */
   def readyAtMs: Long

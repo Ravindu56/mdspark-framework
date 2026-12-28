@@ -69,6 +69,7 @@ class RunReportSuite extends SparkSuite {
     assertEquals(drivers.head.at("/requested/memory_mib").asInt, 2048)
     assertEquals(drivers.head.at("/enforced/memory_mib").asInt, 1024)
     assertEquals(drivers.head.at("/usage/memory_mib_peak").asInt, 300)
+    assertEquals(drivers.head.get("cache_on_disk_mib").asDouble, 0.0)
     assertEquals(record.get("iterations").size, 10)
     val timing = record.get("timing")
     assert(timing.get("total_ms").asDouble >= timing.get("processing_ms").asDouble)

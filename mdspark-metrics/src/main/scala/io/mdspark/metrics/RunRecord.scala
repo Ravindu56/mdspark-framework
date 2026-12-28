@@ -34,6 +34,7 @@ final case class DriverReport(
     usage: Option[Usage],
     loadMs: Option[Double],
     stateBytes: Option[Long],
+    cacheOnDiskMib: Option[Double],
     iterations: Seq[IterationTimes]
 )
 
@@ -236,6 +237,7 @@ object RunRecord {
     "rows" -> d.rows,
     "cores" -> d.cores,
     "heap_mib" -> d.heapMib,
+    "cache_on_disk_mib" -> d.cacheOnDiskMib,
     "requested" -> limits(d.requested),
     "enforced" -> limits(d.enforced),
     "usage" -> d.usage.map(u =>

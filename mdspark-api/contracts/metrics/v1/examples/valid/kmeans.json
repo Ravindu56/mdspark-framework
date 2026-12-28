@@ -63,6 +63,7 @@
       "rows": 500,
       "cores": 2,
       "heap_mib": 1024,
+      "cache_on_disk_mib": 0,
       "requested": {
         "cpu": 2,
         "memory_mib": 2048
@@ -88,6 +89,7 @@
       "rows": 500,
       "cores": 2,
       "heap_mib": 1024,
+      "cache_on_disk_mib": 0,
       "requested": {
         "cpu": 2,
         "memory_mib": 2048
