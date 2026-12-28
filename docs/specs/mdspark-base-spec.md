@@ -120,6 +120,10 @@ trait DriverData {
   def localUpdate(state: Array[Double]): Array[Double]
 }
 
+trait BatchWorkload {
+  def localSums(spark: SparkContext, partition: Path): Array[(String, Long)]
+}
+
 // mdspark-api
 trait SyncStrategy {
   def sync(update: Array[Double]): Array[Double]   // the sum over all drivers
@@ -144,7 +148,7 @@ trait Allocator {
 }
 ```
 
-This lists the main methods; the code has the rest. State and updates are flat arrays, so every strategy and transport works for both K-Means centroids and logistic regression weights. [ADR 0002](../adr/0002-iterative-workload-interface.md) gives the reasons.
+This lists the main methods; the code has the rest. State and updates are flat arrays, so every strategy and transport works for both K-Means centroids and logistic regression weights. [ADR 0002](../adr/0002-iterative-workload-interface.md) gives the reasons. A batch workload returns sums per key, which the coordinator adds; it uses no sync strategy.
 
 ### 4.2 Driver lifecycle
 
