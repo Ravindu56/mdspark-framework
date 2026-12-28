@@ -25,7 +25,7 @@ object Main {
       |kmeans and logreg:
       |  --max-iter N        iteration limit (default: kmeans 20, logreg 30)
       |  --tol X             stop when the centroid shift or the loss change is below X (default 1e-4)
-      |  --topology NAME     star (default) or native
+      |  --topology NAME     star (default), ring, tree or native
       |
       |kmeans only:
       |  --k N               clusters (default 5)

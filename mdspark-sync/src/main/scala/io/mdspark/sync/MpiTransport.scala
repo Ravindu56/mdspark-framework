@@ -69,6 +69,18 @@ final class MpiTransport extends Transport {
     buffer.toArray(JAVA_DOUBLE)
   }
 
+  override def sendReceive(
+      values: Array[Double],
+      dest: Int,
+      length: Int,
+      source: Int
+  ): Array[Double] = native { arena =>
+    val out = arena.allocateFrom(JAVA_DOUBLE, values: _*)
+    val in = arena.allocate(JAVA_DOUBLE, length.toLong)
+    MpiLibrary.sendReceive(out, values.length, dest, in, length, source, Tag)
+    in.toArray(JAVA_DOUBLE)
+  }
+
   override def sendBytes(bytes: Array[Byte], dest: Int): Unit = native { arena =>
     val length = arena.allocateFrom(JAVA_INT, bytes.length)
     MpiLibrary.send(length, JAVA_INT.byteSize().toInt, MpiLibrary.ByteType, dest, Tag)

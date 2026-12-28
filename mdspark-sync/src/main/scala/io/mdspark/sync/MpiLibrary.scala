@@ -60,6 +60,11 @@ private[sync] object MpiLibrary {
   private val sendFn = function("MPI_Send", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS)
   private val recvFn =
     function("MPI_Recv", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS)
+  private val sendrecvFn = function(
+    "MPI_Sendrecv",
+    Seq(ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT) ++
+      Seq(ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS): _*
+  )
   private val barrierFn = function("MPI_Barrier", ADDRESS)
   private val abortFn = function("MPI_Abort", ADDRESS, JAVA_INT)
   private val finalizeFn = function("MPI_Finalize")
@@ -111,6 +116,36 @@ private[sync] object MpiLibrary {
       "MPI_Recv",
       recvFn.invoke(buffer, count, dataType, source, tag, World, MemorySegment.NULL)
     )
+
+  /** Both messages hold doubles. */
+  def sendReceive(
+      out: MemorySegment,
+      outCount: Int,
+      dest: Int,
+      in: MemorySegment,
+      inCount: Int,
+      source: Int,
+      tag: Int
+  ): Unit = {
+    val none = MemorySegment.NULL
+    check(
+      "MPI_Sendrecv",
+      sendrecvFn.invoke(
+        out,
+        outCount,
+        DoubleType,
+        dest,
+        tag,
+        in,
+        inCount,
+        DoubleType,
+        source,
+        tag,
+        World,
+        none
+      )
+    )
+  }
 
   def barrier(): Unit = check("MPI_Barrier", barrierFn.invoke(World))
   def abort(code: Int): Unit = check("MPI_Abort", abortFn.invoke(World, code))

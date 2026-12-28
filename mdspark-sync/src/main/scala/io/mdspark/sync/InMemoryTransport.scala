@@ -118,6 +118,16 @@ object InMemoryTransport {
       values
     }
 
+    override def sendReceive(
+        values: Array[Double],
+        dest: Int,
+        length: Int,
+        source: Int
+    ): Array[Double] = {
+      send(values, dest) // never waits: the queues have no limit
+      receive(length, source)
+    }
+
     override def sendBytes(bytes: Array[Byte], dest: Int): Unit =
       shared.put(bytes.clone(), rank, dest)
 

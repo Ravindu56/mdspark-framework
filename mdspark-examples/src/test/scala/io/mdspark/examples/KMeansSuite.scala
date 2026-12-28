@@ -65,7 +65,7 @@ class KMeansSuite extends SparkSuite {
     val input = csv(clusters)
     val initial = Some(Array(1.0, 1.0, 9.0, 9.0, 21.0, 21.0))
     val reference = run(input, 1, initial = initial)._1.state
-    for ((drivers, topology) <- Seq((2, "star"), (3, "star"), (3, "native"))) {
+    for ((drivers, topology) <- (2, "star") +: Allreduce.Topologies.map((3, _))) {
       val state = run(input, drivers, topology, initial = initial)._1.state
       state.zip(reference).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
     }

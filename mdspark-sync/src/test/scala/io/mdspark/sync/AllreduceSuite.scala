@@ -21,9 +21,29 @@ class AllreduceSuite extends munit.FunSuite {
     }
   }
 
-  test("a topology that is not implemented is rejected") {
+  test("every topology is exact for any rank count and length, with the same bits on all ranks") {
+    for {
+      topology <- Allreduce.Topologies
+      size <- 1 to 9
+      length <- Seq(0, 1, 5, 8, 9, 100)
+    } {
+      // Whole numbers add up exactly in any order.
+      val exact = InMemoryTransport.run(size) { t =>
+        Allreduce(topology, t).sync(Array.tabulate(length)(i => (t.rank + 1.0) * (i + 1))).toSeq
+      }
+      val expected = Seq.tabulate(length)(i => size * (size + 1) / 2.0 * (i + 1))
+      exact.foreach(sum => assertEquals(sum, expected, s"$topology, $size ranks, $length values"))
+
+      // Fractions do not, so ranks that added in different orders would differ.
+      val rounded = InMemoryTransport.run(size) { t =>
+        Allreduce(topology, t).sync(Array.tabulate(length)(i => 1.0 / (3 + t.rank * 7 + i))).toSeq
+      }
+      assertEquals(rounded.distinct.size, 1, s"$topology, $size ranks, $length values")
+    }
+  }
+
+  test("an unknown topology is rejected") {
     val t = InMemoryTransport.create(1).head
-    assert(intercept[IllegalArgumentException](Allreduce("ring", t)).getMessage.contains("ring"))
     assert(intercept[IllegalArgumentException](Allreduce("mesh", t)).getMessage.contains("mesh"))
   }
 
@@ -42,6 +62,7 @@ class AllreduceSuite extends munit.FunSuite {
       _.barrier(),
       _.receive(1, 0),
       _.receiveBytes(0),
+      _.sendReceive(Array(1.0), 0, 1, 0),
       _.allreduceSum(Array(1.0))
     )
     calls.foreach { call =>
