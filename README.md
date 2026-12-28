@@ -2,7 +2,7 @@
 
 JVM-native multi-driver execution framework for Apache Spark: a root coordinator, N independent Spark drivers, per-iteration cross-driver model synchronization, and workload-aware CPU and memory allocation.
 
-> **Status: M1 in progress.** K-Means runs with synchronous Allreduce over MPI and matches the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
+> **Status: M1 in progress.** K-Means and logistic regression run with synchronous Allreduce over MPI and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
 
 ## Quick start
 
@@ -13,14 +13,14 @@ sbt test    # unit tests, and whole jobs with every rank in one JVM
 sbt stage   # collects the runtime JARs in target/stage/lib
 data=mdspark-examples/src/test/resources/parity
 mpirun --bind-to none --oversubscribe -np 3 bin/mdspark-rank run \
-  --workload kmeans --input $data/points.csv --k 3 --output results/demo
+  --workload kmeans --input $data/kmeans/points.csv --k 3 --output results/demo
 ```
 
 Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two drivers. Each run writes `run_manifest.json` and one metrics CSV per rank. `SPARK_DRIVER_MEMORY` sets a driver's heap, `SLOTS_OVERRIDE` its Spark cores, and `MPJ_SHARED_STORAGE` the folder that all ranks can read. Run `bin/mdspark-rank` without arguments for all options.
 
 ## Not built yet
 
-- Logistic regression and WordCount
+- WordCount
 - Ring and tree topologies, the parameter server and FedAvg
 - Checkpoints, the job-specification file and the contracts
 - `mdspark-allocator`, `mdspark-metrics` and `mdspark-operator`

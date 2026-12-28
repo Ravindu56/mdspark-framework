@@ -2,7 +2,7 @@
 
 Version 1.0 · 15 Nov 2026 · EC6070, Department of Computer Engineering, University of Jaffna
 
-> Status: base specification. Development of the three MDSpark repositories starts only after the Python prototype is finished and tagged (see §1, *Sequencing and prototype freeze*).
+> Status: base specification, in implementation since 28 December 2026 (see §1, *Sequencing and prototype freeze*).
 
 ## 1. Purpose and scope
 
@@ -13,7 +13,7 @@ MDSpark is a JVM-native (Scala/Java) redesign of the multi-driver Spark prototyp
 | [Ravindu56/mdspark-framework](https://github.com/Ravindu56/mdspark-framework) | Scala 2.13 (Java for the operator) | Coordinator, driver runtime, sync strategies, allocator, contracts, CLI, K8s operator |
 | [Ravindu56/mdspark-predictor](https://github.com/Ravindu56/mdspark-predictor) | Python | Resource-demand model training and the prediction service |
 | [Ravindu56/mdspark-deploy](https://github.com/Ravindu56/mdspark-deploy) | YAML, Helm, shell | Docker/Swarm stacks, Kubernetes manifests and Helm chart, experiment runner |
-| [Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype) | Python | In active development; frozen as the reference and baseline B0 when it ends |
+| [Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype) | Python | Core code complete; tagged as the reference and baseline B0 before B0 is measured |
 
 **Goals**
 
@@ -32,7 +32,7 @@ MDSpark is a JVM-native (Scala/Java) redesign of the multi-driver Spark prototyp
 
 **Claim boundary carried over from the prototype.** Prior results were obtained on three VMs hosted on one laptop. Eight-worker runs were unstable, with the cause unmeasured. The redesign must not cite those results as multi-host evidence.
 
-**Sequencing and prototype freeze.** The prototype repo is still in active development, and MDSpark development starts only after that work ends. At that point the prototype is tagged at its final commit (proposed: `v1.0-prototype`), and that tag is cited for every prior result and used as baseline B0. Until then, the three MDSpark repos hold only this spec and repository setup. Findings from the remaining prototype work, such as the predictor and allocator issues, are folded into this spec before M0 starts.
+**Sequencing and prototype freeze.** The core code of the prototype is complete, so MDSpark development started on 28 December 2026. Remaining prototype work, such as the allocator and the evaluation runs, continues in parallel, and its findings are folded into this spec. The prototype must still be tagged at its final commit (proposed: `v1.0-prototype`) before any B0 measurement. That tag is cited for every prior result and used as baseline B0. Until then, parity tests name the prototype commit they were generated from.
 
 ## 2. System overview
 
@@ -92,7 +92,7 @@ mdspark-framework/
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
-| mdspark-api | Job spec, ModelState, WorkloadProfile, Prediction, ResourceSpec types; SPI traits; generated contract clients | — |
+| mdspark-api | Job spec, WorkloadProfile, Prediction, ResourceSpec types; SPI traits; generated contract clients | — |
 | mdspark-core | Coordinator, driver lifecycle, data partitioning by metadata, checkpoint/restore | api, sync, metrics |
 | mdspark-sync | Synchronous Allreduce, async parameter server, FedAvg; Open MPI, in-memory and gRPC transports | api |
 | mdspark-allocator | Turns predictions into per-driver CPU and memory; fallback to static sizing | api |
@@ -104,24 +104,35 @@ mdspark-framework/
 ### 4.1 Core interfaces (SPI)
 
 ```scala
-// mdspark-api
+// mdspark-core (uses Spark)
 trait IterativeWorkload {
-  def init(ctx: DriverContext): ModelState
-  def localStep(ctx: DriverContext, data: DataFrame, global: ModelState): LocalUpdate
-  def converged(prev: ModelState, next: ModelState, iter: Int): Boolean
+  def load(spark: SparkContext, partition: Path): DriverData
+  def nextState(state: Array[Double], globalUpdate: Array[Double],
+                iteration: Int, maxIterations: Int): Array[Double]
+  def objective(globalUpdate: Array[Double]): Double
+  def stopRule: StopRule                       // StateChange or ObjectiveChange
 }
 
+trait DriverData {
+  def statistics: Array[Double]                // summed over all drivers before training
+  def prepare(globalStatistics: Array[Double]): Unit
+  def initialState(seed: Long): Array[Double]
+  def localUpdate(state: Array[Double]): Array[Double]
+}
+
+// mdspark-api
 trait SyncStrategy {
-  def init(ctx: SyncContext): Unit
-  def sync(local: LocalUpdate, iter: Int): ModelState   // returns the new global state
-  def close(): Unit
+  def sync(update: Array[Double]): Array[Double]   // the sum over all drivers
 }
 
 trait Transport {
   def rank: Int; def size: Int
-  def allreduce(buf: Array[Double], op: ReduceOp): Array[Double]
-  def broadcast(buf: Array[Double], root: Int): Array[Double]
+  def allreduceSum(values: Array[Double]): Array[Double]
+  def broadcast(values: Array[Double], root: Int): Array[Double]
+  def send(values: Array[Double], dest: Int): Unit
+  def receive(length: Int, source: Int): Array[Double]
   def barrier(): Unit
+  def abort(code: Int): Unit
 }
 
 trait PredictorClient {
@@ -133,14 +144,14 @@ trait Allocator {
 }
 ```
 
-`ModelState` is a flat `Array[Double]` plus shape metadata, so every strategy and transport works for both K-Means centroids and logistic regression weights.
+This lists the main methods; the code has the rest. State and updates are flat arrays, so every strategy and transport works for both K-Means centroids and logistic regression weights. [ADR 0002](../adr/0002-iterative-workload-interface.md) gives the reasons.
 
 ### 4.2 Driver lifecycle
 
 1. **Rendezvous.** The coordinator starts and the drivers register. Every driver gets a rank, the world size and its partition metadata.
 2. **Allocation.** Before launch, the coordinator asks the predictor once per driver, applies the allocator and starts each driver with its ResourceSpec.
 3. **Load.** Each driver creates its own SparkSession and reads its partition from shared storage. Load time is recorded separately from processing time.
-4. **Iterate.** Each iteration runs `localStep`, then `sync`, then the convergence check. Every phase is timed.
+4. **Iterate.** Each iteration runs `localUpdate`, then `sync`, then the coordinator's step and stop decision. Every phase is timed.
 5. **Checkpoint.** Every k iterations, global state is written to shared storage, so a restarted driver resumes from the latest checkpoint.
 6. **Finalize.** Root aggregation runs, the run record is written and the drivers stop.
 
@@ -364,9 +375,9 @@ Proposed experiment grid: drivers {1, 2, 4, 8} × data size {100 MB, 1 GB, 5 GB}
 
 ## 9. Milestones
 
-There are seven milestones, M0–M6. M0–M5 make up the EC6070 deliverable, and M6 is the Kubernetes extension. Each one ends at a gate that must pass before the next starts. M0 starts only after prototype development ends and the prototype is tagged. No dates are set yet; add them at that point.
+There are seven milestones, M0–M6. M0–M5 make up the EC6070 deliverable, and M6 is the Kubernetes extension. Each one ends at a gate that must pass before the next starts. Development started once the prototype's core code was complete. No dates are set yet.
 
-1. **M0 Bootstrap** (all repos): builds, CI, empty module skeletons, contracts C1–C5 at draft v1, ADRs for D1–D16, Open MPI spike (§4.7), prototype tagged.
+1. **M0 Bootstrap** (all repos): builds, CI, empty module skeletons, contracts C1–C5 at draft v1, ADRs for D1–D16, Open MPI spike (§4.7).
    - Gate: CI green in all three repos; contracts reviewed by both members; the Open MPI spike passes, or the gRPC fallback is adopted.
 2. **M1 Core on one host** (framework): coordinator, driver lifecycle, synchronous Allreduce over `InMemoryTransport` and `MpiTransport`, and the three example workloads.
    - Gate: parity with B0 on K-Means and LogReg (same seed, within tolerance).
