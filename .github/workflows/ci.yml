@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
+      - run: sudo apt-get update && sudo apt-get install -y openmpi-bin
+      - run: sbt scalafmtCheckAll test stage
+      - name: K-Means over MPI matches the Python prototype
+        env:
+          SPARK_DRIVER_MEMORY: 512m
+        run: |
+          data=mdspark-examples/src/test/resources/parity
+          for topology in star native; do
+            timeout 180 mpirun --bind-to none --oversubscribe -np 3 bin/mdspark-rank run \
+              --workload kmeans --input $data/points.csv --initial $data/initial.csv \
+              --k 3 --max-iter 10 --topology $topology --output results/$topology
+            python3 bin/check-parity.py $data/expected.json results/$topology/run_manifest.json
+          done
