@@ -20,7 +20,7 @@ Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two 
 
 ## Not built yet
 
-- Ring and tree topologies, the parameter server and FedAvg
+- The parameter server and FedAvg
 - Checkpoints, the job-specification file and the contracts
 - `mdspark-allocator`, `mdspark-metrics` and `mdspark-operator`
 - Container images. Everything so far was run on one host.
