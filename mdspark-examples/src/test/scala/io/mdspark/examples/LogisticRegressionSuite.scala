@@ -137,6 +137,17 @@ class LogisticRegressionSuite extends SparkSuite {
     assertClose(result.state.toSeq, reference.state.toSeq, 1e-4)
   }
 
+  test("without synchronisation, one driver equals Allreduce and several differ from it") {
+    val workload = LogisticRegression(0.5)
+    val reference = run(workload, 1, iterations = 40, tolerance = 1e-3)
+    val alone = run(workload, 1, iterations = 40, tolerance = 1e-3, mode = SyncMode.Independent)
+    assertClose(alone.state.toSeq, reference.state.toSeq, 1e-12)
+    assertEquals(alone.iterationsRun, reference.iterationsRun)
+    val several = run(workload, 4, iterations = 40, tolerance = 1e-3, mode = SyncMode.Independent)
+    assertNotEquals(several.state.toSeq, reference.state.toSeq)
+    assertEqualsDouble(several.objective, reference.objective, 0.02)
+  }
+
   test("the intercept lowers the loss and is zero when switched off") {
     val (on, off) = (run(LogisticRegression(0.5)), run(LogisticRegression(0.5, intercept = false)))
     assert(on.objective < off.objective)

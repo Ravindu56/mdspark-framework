@@ -23,6 +23,9 @@ final case class JobConfig(
   * are the server's latest values. The coordinator has a record for each round that all drivers
   * finished.
   *
+  * Without synchronisation, `change` and `objective` cover the driver's own rows only, and the
+  * coordinator has no records.
+  *
   * Times in seconds. `syncTime` includes `barrierWait`, the time spent waiting for slower ranks.
   *
   * @param staleness
@@ -39,6 +42,10 @@ final case class IterationRecord(
     staleness: Int = 0
 )
 
+/** @param iterationsRun
+  *   rounds that every driver finished, or the iterations of the slowest driver to converge if the
+  *   drivers trained alone
+  */
 final case class JobResult(
     state: Array[Double],
     statistics: Array[Double],
@@ -53,14 +60,14 @@ final case class JobResult(
     readyAtMs: Long,
     finishedAtMs: Long,
     processingTime: Double,
-    featureCount: Int
+    featureCount: Int,
+    override val iterationsRun: Int
 ) extends FinishedRun {
   override def rowsUsed: Option[Long] = Some(totalRows)
   override def features: Option[Int] = Some(featureCount)
   override def loadTimeMs: Option[Double] = Some(loadTime * 1000)
   override def stateBytes: Option[Long] = Some(state.length * 8L)
   override def converged: Option[Boolean] = Some(hasConverged)
-  override def iterationsRun: Int = iterations.size
   override def finalObjective: Option[Double] = Some(objective)
   override def records: Seq[IterationRecord] = iterations
 }
@@ -112,6 +119,8 @@ object IterativeJob {
         case SyncMode.ParameterServer(bound) if coordinator =>
           serve(transport, workload, config, bound, initial)
         case _: SyncMode.ParameterServer => work(transport, config, initial, localUpdate)
+        case SyncMode.Independent        =>
+          trainAlone(transport, sync, workload, config, initial, localUpdate)
         case _ => trainInStep(transport, sync, workload, config, initial, localUpdate)
       }
       import training.{objective, state}
@@ -139,15 +148,16 @@ object IterativeJob {
         readyAtMs,
         finishedAtMs,
         processingTime,
-        workload.features(state.length)
+        workload.features(state.length),
+        training.iterations
       )
       RunRecords.writeRank(config.output, workload, transport.rank, result)
       shard.left.foreach { p =>
         val mode =
           config.mode match {
-            case SyncMode.Allreduce          => sync.name
-            case _: SyncMode.FedAvg          => sync.name.replace("allreduce", "fedavg")
-            case _: SyncMode.ParameterServer => config.mode.strategy
+            case SyncMode.Allreduce => sync.name
+            case _: SyncMode.FedAvg => sync.name.replace("allreduce", "fedavg")
+            case _                  => config.mode.strategy
           }
         RunRecords.writeManifest(config, workload, mode, transport.size - 1, p, result)
       }
@@ -163,7 +173,8 @@ object IterativeJob {
       state: Array[Double],
       records: Seq[IterationRecord],
       converged: Boolean,
-      objective: Double
+      objective: Double,
+      iterations: Int
   )
 
   /** Allreduce and FedAvg: all ranks go through the iterations together. */
@@ -217,7 +228,56 @@ object IterativeJob {
         objective
       )
     }
-    Training(state, records.result(), converged, objective)
+    Training(state, records.result(), converged, objective, iteration)
+  }
+
+  /** No synchronisation until every driver has finished. Then the models are averaged once, as in
+    * FedAvg.
+    */
+  private def trainAlone(
+      transport: Transport,
+      sync: SyncStrategy,
+      workload: IterativeWorkload,
+      config: JobConfig,
+      initial: Array[Double],
+      localUpdate: Array[Double] => Array[Double]
+  ): Training = {
+    val driver = transport.rank > 0
+    var state = initial
+    var update = new Array[Double](workload.updateLength(initial.length))
+    val records = Seq.newBuilder[IterationRecord]
+    var iteration = 0
+    var converged = false
+    var objective = Double.PositiveInfinity
+    while (driver && iteration < config.maxIterations && !converged) {
+      iteration += 1
+      val started = System.nanoTime()
+      update = localUpdate(state)
+      val decision = decide(workload, config, state, update, objective, iteration)
+      val change = decision(0)
+      objective = decision(1)
+      state = decision.drop(2)
+      converged = change < config.tolerance
+      val time = seconds(started)
+      records += IterationRecord(iteration, time, 0, 0, time, change, objective)
+    }
+    val sum = sync.sync(if (driver) workload.modelUpdate(state, update, update) else update)
+    val model = transport.broadcast(
+      if (driver) Array.emptyDoubleArray else workload.averageModel(initial, sum),
+      root = 0
+    )
+    // Iterations of each rank, then the number of drivers that converged.
+    val ends = new Array[Double](transport.size + 1)
+    ends(transport.rank) = iteration
+    if (converged) ends(transport.size) = 1
+    val all = transport.allreduceSum(ends)
+    Training(
+      model,
+      records.result(),
+      converged = all.last == transport.size - 1,
+      objective = Double.PositiveInfinity, // no objective of a common model exists before the end
+      iterations = all.init.max.toInt
+    )
   }
 
   // A reply holds four values (stop, staleness, change, objective), the seconds for which the server
@@ -273,9 +333,10 @@ object IterativeJob {
       }
     }
     // The drivers stopped at different moments, so their states differ.
-    val last = Array(if (server.converged) 1.0 else 0.0, server.objective)
+    val rounds = server.completedRounds
+    val last = Array(if (server.converged) 1.0 else 0.0, server.objective, rounds.toDouble)
     transport.broadcast(last ++ server.state, root = 0)
-    Training(server.state, records.result(), server.converged, server.objective)
+    Training(server.state, records.result(), server.converged, server.objective, rounds)
   }
 
   /** A driver's side of the parameter server. */
@@ -312,7 +373,7 @@ object IterativeJob {
       )
     }
     val last = transport.broadcast(Array.emptyDoubleArray, root = 0)
-    Training(last.drop(2), records.result(), last(0) == 1.0, last(1))
+    Training(last.drop(3), records.result(), last(0) == 1.0, last(1), last(2).toInt)
   }
 
   /** Sums the drivers' statistics. The coordinator learns their length from rank 1. */

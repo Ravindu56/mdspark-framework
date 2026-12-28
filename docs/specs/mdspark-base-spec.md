@@ -172,6 +172,9 @@ This lists the main methods; the code has the rest. State and updates are flat a
 | Synchronous Allreduce | Every driver waits at a barrier each iteration; identical global state | reduce op (mean / sum); topology star (default), ring or tree | Yes (primary) |
 | Async parameter server | Drivers push updates and pull the latest state without a barrier, unless they are more than s rounds ahead of the slowest ([ADR 0005](../adr/0005-parameter-server.md)) | staleness bound s (default 1) | No |
 | FedAvg | Drivers run E local steps between averaging rounds ([ADR 0004](../adr/0004-fedavg-uses-the-global-step.md)) | local steps E (default 5); topology | No |
+| None (baseline B2) | Drivers train alone until their own stop rule holds; models are averaged once at the end, weighted as in FedAvg | — | No |
+
+In all four modes the drivers start from the same state and share the statistics for feature scaling, also in B2. Otherwise their models could not be averaged. The measured difference is therefore the synchronisation during training.
 
 Transports: `MpiTransport` (our own wrapper over the Open MPI C library) is the default for deployments (D6), and `InMemoryTransport` runs N drivers in one JVM for tests. `mpirun` starts every rank: the coordinator is rank 0 and the drivers are ranks 1…N. The Allreduce topology is set per job: star (gather and broadcast through the coordinator; the default), ring (each rank exchanges parts of the array with its two neighbours) or tree (pairwise sums up to the coordinator, then a broadcast) (D8). The coordinator takes part in every topology with a zero update. After the Allreduce it broadcasts the next state, so the measured sync time includes one broadcast that does not depend on the topology. Open MPI's native `allReduce` is kept as a measured comparison. A gRPC transport behind the same trait is the last-resort fallback.
 

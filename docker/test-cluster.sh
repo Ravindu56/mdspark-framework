@@ -86,6 +86,11 @@ check_results() {
   result logreg-fedavg/run_manifest.json > "$work/manifest.json"
   python3 bin/check-parity.py $data/logreg/expected-fedavg.json "$work/manifest.json"
 
+  echo "== no synchronisation"
+  job coordinator run --workload kmeans --sync none --k 3 --max-iter 10 \
+    --input /data/input/kmeans/points.csv --initial /data/input/kmeans/initial.csv \
+    --output /data/results/kmeans-none
+
   # Bound 0 must give the model of Allreduce. With bound 2 the model depends on the timing.
   for bound in 0 2; do
     echo "== parameter server, staleness bound $bound"
@@ -118,7 +123,7 @@ PY
     --output /data/results/wordcount
   result wordcount/wordcount_result.tsv | cmp - $data/wordcount/expected.tsv
   echo "word counts are identical"
-  check_records succeeded 15
+  check_records succeeded 16
 }
 
 endless() { # name

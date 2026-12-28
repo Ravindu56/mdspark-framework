@@ -50,6 +50,12 @@ class MainSuite extends munit.FunSuite {
     assert(error(minimal ++ Seq("--staleness-bound", "1"): _*).contains("--sync parameter-server"))
   }
 
+  test("training without synchronisation takes no topology") {
+    val none = minimal ++ Seq("--sync", "none")
+    assertEquals(iterative(none).config.mode, SyncMode.Independent)
+    assert(error(none ++ Seq("--topology", "star"): _*).contains("--topology"))
+  }
+
   test("logistic regression options") {
     val args = Seq("run", "--workload", "logreg", "--input", "in.csv")
     val options = iterative(args ++ Seq("--intercept", "false"))
