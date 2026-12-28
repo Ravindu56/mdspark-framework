@@ -1,0 +1,9 @@
+target/
+project/project/
+.bsp/
+.idea/
+.metals/
+.bloop/
+.vscode/
+/results/
+/shared_storage/

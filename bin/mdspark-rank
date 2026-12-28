@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs one MDSpark rank. Start it with mpirun:
+#   mpirun --bind-to none -np <1 + drivers> bin/mdspark-rank run --workload kmeans --input FILE
+#
+# SPARK_DRIVER_MEMORY sets a driver's heap (480m, 1g, or a number of MB). Default: 75% of RAM
+# divided by the number of drivers, at least 512 MB. The coordinator (rank 0) holds no data.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+lib="${MDSPARK_LIB:-$here/target/stage/lib}"
+[ -d "$lib" ] || { echo "mdspark: $lib is missing; run 'sbt stage' first" >&2; exit 2; }
+
+rank="${OMPI_COMM_WORLD_RANK:-0}"
+drivers=$(( ${OMPI_COMM_WORLD_SIZE:-2} - 1 ))
+memory="${SPARK_DRIVER_MEMORY:-}"
+if [ -n "$memory" ]; then
+  [[ "$memory" =~ ^[1-9][0-9]*[mMgG]?$ ]] || {
+    echo "mdspark: SPARK_DRIVER_MEMORY must look like 480m, 1g or 480, got '$memory'" >&2; exit 2; }
+  [[ "$memory" =~ [mMgG]$ ]] && heap="$memory" || heap="${memory}m"
+else
+  total_mb=$(( $(awk '/^MemTotal:/{print $2}' /proc/meminfo) / 1024 ))
+  heap_mb=$(( total_mb * 3 / 4 / (drivers > 0 ? drivers : 1) ))
+  heap="$(( heap_mb > 512 ? heap_mb : 512 ))m"
+fi
+[ "$rank" = 0 ] && heap=256m
+
+# Recorded in the run manifest. Images have no git checkout and set the variable themselves.
+export MDSPARK_GIT_COMMIT="${MDSPARK_GIT_COMMIT:-$(git -C "$here" describe --always --dirty 2>/dev/null || echo unknown)}"
+
+mapfile -t options < "$here/bin/jvm.options"
+java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+exec "$java" "${options[@]}" "-Xmx$heap" -cp "$lib/*" io.mdspark.cli.Main "$@"
