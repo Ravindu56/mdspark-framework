@@ -156,6 +156,19 @@ class KMeansSuite extends SparkSuite {
     result.state.zip(reference).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
   }
 
+  test("drivers without synchronisation average their models once") {
+    // Driver 1 holds 0, 1 and 2, driver 2 holds 0, 101 and 103, as in the FedAvg test.
+    val input = csv(Seq(0.0, 0.0, 1.0, 101.0, 2.0, 103.0).map(Seq(_)))
+    val initial = Some(Array(0.0, 100.0))
+    val (result, out) = run(input, 2, k = 2, initial = initial, mode = SyncMode.Independent)
+    assertEquals(result.state.toSeq, Seq(0.75, 102.0))
+    assert(result.hasConverged)
+    assertEquals(result.iterationsRun, 2)
+    val manifest = new ObjectMapper().readTree(out.resolve("run_manifest.json").toFile)
+    assertEquals(manifest.get("sync_mode").asText, "none")
+    assertEquals(manifest.get("iterations_run").asInt, 2)
+  }
+
   test("the same seed gives the same centroids") {
     val input = csv(clusters)
     val (a, b) = (run(input, 2)._1, run(input, 2)._1)

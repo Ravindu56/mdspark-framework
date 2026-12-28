@@ -20,6 +20,13 @@ object SyncMode {
     override def strategy: String = "fedavg"
   }
 
+  /** Each driver trains alone until its own rows tell it to stop. The models are averaged once, at
+    * the end. This is baseline B2 (spec §8).
+    */
+  case object Independent extends SyncMode {
+    override def strategy: String = "none"
+  }
+
   /** The drivers exchange updates with the coordinator, each at its own pace. A driver waits before
     * a round only if it has finished more than `stalenessBound` rounds more than the slowest one.
     */

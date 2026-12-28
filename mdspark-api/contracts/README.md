@@ -40,9 +40,8 @@ These differ from the sketches in the base specification, or were left open ther
    class in the image, and would tie job files to package names.
 5. **C2 has `format` (`csv` or `text`) and no `partitioning`.** The framework deals out lines in
    turn. It does not read Parquet or split by file.
-6. **C2 accepts settings that the framework does not have yet:** `none`, checkpoints,
-   `s3a://` and predicted allocation. It must refuse them with a clear message
-   until they exist.
+6. **C2 accepts settings that the framework does not have yet:** checkpoints, `s3a://`
+   and predicted allocation. It must refuse them with a clear message until they exist.
 7. **C3 `sync_ms` leaves out the barrier wait,** as the formula in spec §8 needs. The CSV files
    still include the wait in `sync_time_s`.
 8. **C5 uses one build for the coordinator and driver images.**

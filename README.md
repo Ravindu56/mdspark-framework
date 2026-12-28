@@ -24,6 +24,8 @@ By default the drivers share every step (`--sync allreduce`). With `--sync fedav
 
 With `--sync parameter-server --staleness-bound 1` a driver does not wait for the others, unless it is more than one round ahead of the slowest one. This helps when some drivers are slower than others. Results then differ slightly from run to run.
 
+`--sync none` is baseline B2: the drivers train alone, and their models are averaged once at the end. They still share the start state and the feature scaling.
+
 Read [ADR 0004](docs/adr/0004-fedavg-uses-the-global-step.md) and [ADR 0005](docs/adr/0005-parameter-server.md) before you compare the modes.
 
 ### In containers

@@ -58,15 +58,15 @@ object RunRecords {
             "tol" -> config.tolerance,
             "seed" -> config.seed
           ) ++ (config.mode match {
-            case SyncMode.Allreduce              => Nil
-            case SyncMode.FedAvg(steps)          => Seq("local_steps" -> steps)
-            case SyncMode.ParameterServer(bound) => Seq("staleness_bound" -> bound)
+            case SyncMode.Allreduce | SyncMode.Independent => Nil
+            case SyncMode.FedAvg(steps)                    => Seq("local_steps" -> steps)
+            case SyncMode.ParameterServer(bound)           => Seq("staleness_bound" -> bound)
           }): _*
         ),
         "dataset" -> describe(config.input, dataset),
         "rows_used" -> result.totalRows,
         "dropped_rows" -> (dataset.rows - result.totalRows),
-        "iterations_run" -> result.iterations.size,
+        "iterations_run" -> result.iterationsRun,
         "converged" -> result.hasConverged,
         "final_objective" -> result.objective,
         "total_time_s" -> result.totalTime,

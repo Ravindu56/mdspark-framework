@@ -41,9 +41,10 @@ object Main {
       |  --local-steps N     fedavg only: steps between two averages (default 5);
       |                      --max-iter then counts the averages
       |                      parameter-server: drivers do not wait for each other
+      |                      none: drivers train alone, and their models are averaged at the end
       |  --staleness-bound N parameter-server only: rounds that a driver may be ahead of the
       |                      slowest one (default 1); 0 gives the same model as allreduce
-      |  --topology NAME     star (default), ring, tree or native; not for parameter-server
+      |  --topology NAME     star (default), ring, tree or native; for allreduce and fedavg
       |
       |kmeans only:
       |  --k N               clusters (default 5)
@@ -183,11 +184,13 @@ object Main {
       case (flag, mode) =>
         if (flags.contains(flag) && name != mode) refuse(s"--$flag needs --sync $mode")
     }
+    if (flags.contains("topology") && Set("parameter-server", "none")(name))
+      refuse(s"--topology does not apply to --sync $name")
     name match {
       case "allreduce"        => SyncMode.Allreduce
+      case "none"             => SyncMode.Independent
       case "fedavg"           => SyncMode.FedAvg(count("local-steps", 5))
       case "parameter-server" =>
-        if (flags.contains("topology")) refuse("--topology does not apply to parameter-server")
         SyncMode.ParameterServer(count("staleness-bound", 1))
       case other => refuse(s"--sync: '$other' is not available")
     }
@@ -259,7 +262,12 @@ object Main {
       params,
       uri(input),
       mode.fold("none")(_.strategy),
-      topology.filterNot(_ => mode.exists(_.isInstanceOf[SyncMode.ParameterServer])),
+      topology.filter(_ =>
+        mode.exists {
+          case SyncMode.Allreduce | _: SyncMode.FedAvg => true
+          case _                                       => false
+        }
+      ),
       mode.collect { case SyncMode.FedAvg(steps) => steps },
       mode.collect { case SyncMode.ParameterServer(bound) => bound }
     )
@@ -297,7 +305,7 @@ object Main {
           val sync = Allreduce(topology, transport)
           val r = IterativeJob.run(transport, sync, workload, config, spark)
           report.succeed(r, setup)
-          s"rows=${r.totalRows} iterations=${r.iterations.size} converged=${r.hasConverged} " +
+          s"rows=${r.totalRows} iterations=${r.iterationsRun} converged=${r.hasConverged} " +
             s"objective=${r.objective} time=${"%.2f".format(r.totalTime)}s"
         case Batch(workload, config) =>
           val r = BatchJob.run(transport, workload, config, spark)
