@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs both workloads over MPI with two drivers and compares the models with the prototype's.
+# Runs every workload over MPI with two drivers and compares the results with the prototype's.
 # Usage: bin/parity-run.sh [OUTPUT_DIR]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -21,3 +21,7 @@ for topology in star native; do
     --lr 0.5 --max-iter 40 --tol 0.001 --input $data/logreg/points.csv
   python3 bin/check-parity.py $data/logreg/expected.json "$out/logreg-$topology/run_manifest.json" 1
 done
+
+run wordcount --workload wordcount --input $data/wordcount/text.txt
+cmp $data/wordcount/expected.tsv "$out/wordcount/wordcount_result.tsv"
+echo "word counts are identical"

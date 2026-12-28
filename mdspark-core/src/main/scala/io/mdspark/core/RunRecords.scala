@@ -48,34 +48,84 @@ object RunRecords {
       dataset: Partitions,
       result: JobResult
   ): Unit = {
-    val manifest = ordered(
-      "written_at" -> Instant.now().truncatedTo(ChronoUnit.SECONDS).toString,
-      "code_revision" -> sys.env.getOrElse("MDSPARK_GIT_COMMIT", "unknown"),
-      "app" -> workload.name,
-      "sync_mode" -> syncMode,
-      "num_drivers" -> drivers,
-      "params" -> ordered(
-        workload.parameters ++ Seq(
-          "max_iter" -> config.maxIterations,
-          "tol" -> config.tolerance,
-          "seed" -> config.seed
-        ): _*
-      ),
-      "dataset" -> ordered(
-        "path" -> config.input.toAbsolutePath.toString,
-        "size_bytes" -> dataset.sizeBytes,
-        "md5" -> dataset.md5,
-        "input_rows" -> dataset.rows
-      ),
-      "rows_used" -> result.rowsUsed,
-      "dropped_rows" -> (dataset.rows - result.rowsUsed),
-      "iterations_run" -> result.iterations.size,
-      "converged" -> result.converged,
-      "final_objective" -> result.finalObjective,
-      "total_time_s" -> result.totalTime,
-      "final_state" -> result.state,
-      "statistics" -> result.statistics
+    writeJson(
+      config.output,
+      header(workload.name, syncMode, drivers) ++ Seq(
+        "params" -> ordered(
+          workload.parameters ++ Seq(
+            "max_iter" -> config.maxIterations,
+            "tol" -> config.tolerance,
+            "seed" -> config.seed
+          ): _*
+        ),
+        "dataset" -> describe(config.input, dataset),
+        "rows_used" -> result.rowsUsed,
+        "dropped_rows" -> (dataset.rows - result.rowsUsed),
+        "iterations_run" -> result.iterations.size,
+        "converged" -> result.converged,
+        "final_objective" -> result.finalObjective,
+        "total_time_s" -> result.totalTime,
+        "final_state" -> result.state,
+        "statistics" -> result.statistics
+      )
     )
-    json.writeValue(config.output.resolve("run_manifest.json").toFile, manifest)
   }
+
+  def writeBatchRank(output: Path, name: String, rank: Int, result: BatchResult): Unit = {
+    Files.createDirectories(output)
+    val row = "%.6f,%.6f,%.6f,%.6f,%d".formatLocal(
+      Locale.ROOT,
+      result.computeTime,
+      result.barrierWait,
+      result.gatherTime,
+      result.totalTime,
+      result.localKeys
+    )
+    val header = "spark_time_s,barrier_wait_s,gather_time_s,total_time_s,local_keys"
+    Files.write(output.resolve(s"${name}_metrics_rank$rank.csv"), Seq(header, row).asJava)
+    ()
+  }
+
+  /** One `key<TAB>sum` line per key, in key order. */
+  def writeSums(output: Path, name: String, sums: Map[String, Long]): Unit = {
+    val writer = Files.newBufferedWriter(output.resolve(s"${name}_result.tsv"))
+    try
+      sums.keysIterator.toArray.sorted.foreach(key => writer.write(s"$key\t${sums(key)}\n"))
+    finally writer.close()
+  }
+
+  def writeBatchManifest(
+      config: BatchConfig,
+      workload: BatchWorkload,
+      drivers: Int,
+      dataset: Partitions,
+      result: BatchResult
+  ): Unit = writeJson(
+    config.output,
+    header(workload.name, "none", drivers) ++ Seq(
+      "params" -> ordered(workload.parameters: _*),
+      "dataset" -> describe(config.input, dataset),
+      "distinct_keys" -> result.sums.size,
+      "total" -> result.sums.valuesIterator.sum,
+      "total_time_s" -> result.totalTime
+    )
+  )
+
+  private def header(app: String, syncMode: String, drivers: Int): Seq[(String, Any)] = Seq(
+    "written_at" -> Instant.now().truncatedTo(ChronoUnit.SECONDS).toString,
+    "code_revision" -> sys.env.getOrElse("MDSPARK_GIT_COMMIT", "unknown"),
+    "app" -> app,
+    "sync_mode" -> syncMode,
+    "num_drivers" -> drivers
+  )
+
+  private def describe(input: Path, dataset: Partitions): java.util.Map[String, Any] = ordered(
+    "path" -> input.toAbsolutePath.toString,
+    "size_bytes" -> dataset.sizeBytes,
+    "md5" -> dataset.md5,
+    "input_rows" -> dataset.rows
+  )
+
+  private def writeJson(output: Path, fields: Seq[(String, Any)]): Unit =
+    json.writeValue(output.resolve("run_manifest.json").toFile, ordered(fields: _*))
 }

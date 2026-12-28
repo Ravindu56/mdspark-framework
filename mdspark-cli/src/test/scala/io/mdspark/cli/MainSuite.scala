@@ -4,14 +4,17 @@ class MainSuite extends munit.FunSuite {
   private val minimal = Seq("run", "--workload", "kmeans", "--input", "in.csv")
   private def error(args: String*): String = Main.parse(args, Map.empty).swap.getOrElse("")
 
+  private def iterative(args: Seq[String], env: Map[String, String] = Map.empty): Main.Iterative =
+    Main.parse(args, env).toOption.get.job.asInstanceOf[Main.Iterative]
+
   test("defaults") {
-    val options = Main.parse(minimal, Map("MPJ_SHARED_STORAGE" -> "/data")).toOption.get
+    val options = iterative(minimal, Map("MPJ_SHARED_STORAGE" -> "/data"))
     assertEquals(options.topology, "star")
     assertEquals(
-      (options.job.maxIterations, options.job.tolerance, options.job.seed),
+      (options.config.maxIterations, options.config.tolerance, options.config.seed),
       (20, 1e-4, 42L)
     )
-    assertEquals(options.job.sharedStorage.toString, "/data")
+    assertEquals(options.config.sharedStorage.toString, "/data")
   }
 
   test("bad input is refused with the option's name") {
@@ -26,8 +29,15 @@ class MainSuite extends munit.FunSuite {
 
   test("logistic regression options") {
     val args = Seq("run", "--workload", "logreg", "--input", "in.csv")
-    val options = Main.parse(args ++ Seq("--intercept", "false"), Map.empty).toOption.get
+    val options = iterative(args ++ Seq("--intercept", "false"))
     assertEquals(options.workload.parameters.toMap[String, Any].apply("intercept"), false: Any)
-    assertEquals(options.job.maxIterations, 30)
+    assertEquals(options.config.maxIterations, 30)
+  }
+
+  test("word count takes no training options") {
+    val args = Seq("run", "--workload", "wordcount", "--input", "in.txt")
+    val job = Main.parse(args ++ Seq("--output", "out"), Map.empty).toOption.get.job
+    assertEquals(job.asInstanceOf[Main.Batch].config.output.toString, "out")
+    assert(error(args ++ Seq("--topology", "star"): _*).contains("--topology"))
   }
 }

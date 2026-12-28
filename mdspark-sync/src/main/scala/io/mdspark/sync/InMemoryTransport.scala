@@ -12,7 +12,7 @@ object InMemoryTransport {
   /** State of one job. An abort is permanent: it also fails ranks that arrive after it. */
   private final class Shared(val size: Int) {
     val slots = new Array[AnyRef](size)
-    private val queues = Array.fill(size, size)(mutable.Queue.empty[Array[Double]])
+    private val queues = Array.fill(size, size)(mutable.Queue.empty[AnyRef])
     private var arrived = 0
     private var round = 0L
     private var aborted = false
@@ -33,12 +33,12 @@ object InMemoryTransport {
       } else waitUntil(round != current)
     }
 
-    def put(values: Array[Double], source: Int, dest: Int): Unit = synchronized {
+    def put(values: AnyRef, source: Int, dest: Int): Unit = synchronized {
       queues(source)(dest).enqueue(values)
       notifyAll()
     }
 
-    def take(source: Int, dest: Int): Array[Double] = synchronized {
+    def take(source: Int, dest: Int): AnyRef = synchronized {
       waitUntil(queues(source)(dest).nonEmpty)
       queues(source)(dest).dequeue()
     }
@@ -113,10 +113,16 @@ object InMemoryTransport {
       shared.put(values.clone(), rank, dest)
 
     override def receive(length: Int, source: Int): Array[Double] = {
-      val values = shared.take(source, rank)
+      val values = shared.take(source, rank).asInstanceOf[Array[Double]]
       require(values.length == length, s"expected $length values, got ${values.length}")
       values
     }
+
+    override def sendBytes(bytes: Array[Byte], dest: Int): Unit =
+      shared.put(bytes.clone(), rank, dest)
+
+    override def receiveBytes(source: Int): Array[Byte] =
+      shared.take(source, rank).asInstanceOf[Array[Byte]]
 
     override def barrier(): Unit = shared.barrier()
     override def abort(code: Int): Unit = shared.abort()

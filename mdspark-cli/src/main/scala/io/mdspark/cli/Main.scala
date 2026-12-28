@@ -6,8 +6,8 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.spark.{SparkConf, SparkContext}
 
-import io.mdspark.core.{CoreBudget, IterativeJob, IterativeWorkload, JobConfig}
-import io.mdspark.examples.{KMeans, LogisticRegression}
+import io.mdspark.core._
+import io.mdspark.examples.{KMeans, LogisticRegression, WordCount}
 import io.mdspark.sync.{Allreduce, MpiTransport}
 
 /** Entry point of every rank. Start it through `bin/mdspark-rank` under `mpirun`. */
@@ -15,14 +15,17 @@ object Main {
   val Usage: String =
     """Usage: mpirun -np <1 + drivers> bin/mdspark-rank run --workload NAME --input FILE [options]
       |
-      |  --workload NAME     kmeans or logreg
-      |  --input FILE        CSV dataset, readable by rank 0; for logreg the last column is the 0/1 label
-      |  --max-iter N        iteration limit (default: kmeans 20, logreg 30)
-      |  --tol X             stop when the centroid shift or the loss change is below X (default 1e-4)
-      |  --topology NAME     star (default) or native
+      |  --workload NAME     kmeans, logreg or wordcount
+      |  --input FILE        dataset, readable by rank 0: CSV, or text for wordcount;
+      |                      for logreg the last column is the 0/1 label
       |  --cores N           Spark cores per driver
       |  --output DIR        result folder (default ./results)
       |  --shared DIR        storage visible to all ranks (default $MPJ_SHARED_STORAGE or ./shared_storage)
+      |
+      |kmeans and logreg:
+      |  --max-iter N        iteration limit (default: kmeans 20, logreg 30)
+      |  --tol X             stop when the centroid shift or the loss change is below X (default 1e-4)
+      |  --topology NAME     star (default) or native
       |
       |kmeans only:
       |  --k N               clusters (default 5)
@@ -35,17 +38,20 @@ object Main {
       |  --intercept BOOL    fit an intercept (default true)
       |""".stripMargin
 
-  final case class Options(
-      workload: IterativeWorkload,
-      job: JobConfig,
-      topology: String,
-      cores: Option[Int]
-  )
+  sealed trait Job
+  final case class Iterative(workload: IterativeWorkload, config: JobConfig, topology: String)
+      extends Job
+  final case class Batch(workload: BatchWorkload, config: BatchConfig) extends Job
 
-  private val Common =
-    Set("workload", "input", "max-iter", "tol", "topology", "cores", "output", "shared")
-  private val Specific =
-    Map("kmeans" -> Set("k", "seed", "initial"), "logreg" -> Set("lr", "reg", "intercept"))
+  final case class Options(job: Job, cores: Option[Int])
+
+  private val Common = Set("workload", "input", "cores", "output", "shared")
+  private val Training = Set("max-iter", "tol", "topology")
+  private val Specific = Map(
+    "kmeans" -> (Training ++ Set("k", "seed", "initial")),
+    "logreg" -> (Training ++ Set("lr", "reg", "intercept")),
+    "wordcount" -> Set.empty[String]
+  )
 
   def parse(args: Seq[String], env: Map[String, String]): Either[String, Options] = {
     def number[A](name: String, text: String, convert: String => Option[A]): A =
@@ -75,40 +81,47 @@ object Main {
       flags.keys.find(flag => !Common(flag) && !specific(flag)).foreach { flag =>
         throw new IllegalArgumentException(s"unknown option '--$flag' for $name")
       }
-      val (workload, defaultIterations) =
-        if (name == "kmeans") (KMeans(k), "20")
-        else {
+      val input = Paths.get(
+        flags.getOrElse("input", throw new IllegalArgumentException("--input is required"))
+      )
+      val shared = Paths.get(
+        flags.get("shared").orElse(env.get("MPJ_SHARED_STORAGE")).getOrElse("./shared_storage")
+      )
+      val output = Paths.get(flags.getOrElse("output", "./results"))
+
+      def iterative(workload: IterativeWorkload, defaultIterations: String): Job = {
+        val topology = flags.getOrElse("topology", "star")
+        if (!Allreduce.Topologies.contains(topology))
+          throw new IllegalArgumentException(s"--topology: '$topology' is not available")
+        val config = JobConfig(
+          input,
+          shared,
+          output,
+          maxIterations = number(
+            "max-iter",
+            flags.getOrElse("max-iter", defaultIterations),
+            _.toIntOption.filter(_ > 0)
+          ),
+          tolerance = decimal("tol", "1e-4"),
+          seed = number("seed", flags.getOrElse("seed", "42"), _.toLongOption),
+          initialState = flags.get("initial").map(path => readCentroids(Paths.get(path), k))
+        )
+        Iterative(workload, config, topology)
+      }
+
+      val job = name match {
+        case "kmeans" => iterative(KMeans(k), "20")
+        case "logreg" =>
           val intercept =
             number("intercept", flags.getOrElse("intercept", "true"), _.toBooleanOption)
-          (LogisticRegression(decimal("lr", "0.01"), decimal("reg", "0.01"), intercept), "30")
-        }
-      val topology = flags.getOrElse("topology", "star")
-      if (!Allreduce.Topologies.contains(topology))
-        throw new IllegalArgumentException(s"--topology: '$topology' is not available")
-      val shared =
-        flags.get("shared").orElse(env.get("MPJ_SHARED_STORAGE")).getOrElse("./shared_storage")
-      Right(
-        Options(
-          workload,
-          JobConfig(
-            input = Paths.get(
-              flags.getOrElse("input", throw new IllegalArgumentException("--input is required"))
-            ),
-            sharedStorage = Paths.get(shared),
-            output = Paths.get(flags.getOrElse("output", "./results")),
-            maxIterations = number(
-              "max-iter",
-              flags.getOrElse("max-iter", defaultIterations),
-              _.toIntOption.filter(_ > 0)
-            ),
-            tolerance = decimal("tol", "1e-4"),
-            seed = number("seed", flags.getOrElse("seed", "42"), _.toLongOption),
-            initialState = flags.get("initial").map(path => readCentroids(Paths.get(path), k))
-          ),
-          topology,
-          flags.get("cores").map(text => number("cores", text, _.toIntOption.filter(_ > 0)))
-        )
-      )
+          iterative(
+            LogisticRegression(decimal("lr", "0.01"), decimal("reg", "0.01"), intercept),
+            "30"
+          )
+        case _ => Batch(WordCount, BatchConfig(input, shared, output))
+      }
+      val cores = flags.get("cores").map(text => number("cores", text, _.toIntOption.filter(_ > 0)))
+      Right(Options(job, cores))
     } catch { case e: IllegalArgumentException => Left(e.getMessage) }
   }
 
@@ -154,18 +167,19 @@ object Main {
     }
     val transport = new MpiTransport
     try {
-      val result = IterativeJob.run(
-        transport,
-        Allreduce(options.topology, transport),
-        options.workload,
-        options.job,
-        () => sparkContext(transport.rank, transport.size - 1, options.cores)
-      )
-      if (transport.rank == 0)
-        println(
-          s"rows=${result.rowsUsed} iterations=${result.iterations.size} converged=${result.converged} " +
-            s"objective=${result.finalObjective} time=${"%.2f".format(result.totalTime)}s"
-        )
+      val spark = () => sparkContext(transport.rank, transport.size - 1, options.cores)
+      val summary = options.job match {
+        case Iterative(workload, config, topology) =>
+          val sync = Allreduce(topology, transport)
+          val r = IterativeJob.run(transport, sync, workload, config, spark)
+          s"rows=${r.rowsUsed} iterations=${r.iterations.size} converged=${r.converged} " +
+            s"objective=${r.finalObjective} time=${"%.2f".format(r.totalTime)}s"
+        case Batch(workload, config) =>
+          val r = BatchJob.run(transport, workload, config, spark)
+          s"keys=${r.sums.size} total=${r.sums.valuesIterator.sum} " +
+            s"time=${"%.2f".format(r.totalTime)}s"
+      }
+      if (transport.rank == 0) println(summary)
       transport.close()
     } catch {
       case e: Throwable =>

@@ -96,14 +96,20 @@ private[sync] object MpiLibrary {
   def broadcast(buffer: MemorySegment, count: Int, dataType: MemorySegment, root: Int): Unit =
     check("MPI_Bcast", bcastFn.invoke(buffer, count, dataType, root, World))
 
-  def send(buffer: MemorySegment, count: Int, dest: Int, tag: Int): Unit =
-    check("MPI_Send", sendFn.invoke(buffer, count, DoubleType, dest, tag, World))
+  def send(buffer: MemorySegment, count: Int, dataType: MemorySegment, dest: Int, tag: Int): Unit =
+    check("MPI_Send", sendFn.invoke(buffer, count, dataType, dest, tag, World))
 
   /** MPI_STATUS_IGNORE is a null pointer in Open MPI. */
-  def receive(buffer: MemorySegment, count: Int, source: Int, tag: Int): Unit =
+  def receive(
+      buffer: MemorySegment,
+      count: Int,
+      dataType: MemorySegment,
+      source: Int,
+      tag: Int
+  ): Unit =
     check(
       "MPI_Recv",
-      recvFn.invoke(buffer, count, DoubleType, source, tag, World, MemorySegment.NULL)
+      recvFn.invoke(buffer, count, dataType, source, tag, World, MemorySegment.NULL)
     )
 
   def barrier(): Unit = check("MPI_Barrier", barrierFn.invoke(World))
