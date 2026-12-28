@@ -39,6 +39,6 @@ including an early stop.
   see it, and that iteration takes no step. Compare time per iteration with this in mind.
 - The prototype's Allreduce mode has no intercept. Ours fits one by default; parity runs use
   `--intercept false`.
-- FedAvg can use the same transport, because a row-weighted average is also a sum. It still needs a
-  local training method, which this interface does not have. The asynchronous parameter server has no
+- FedAvg can use the same transport, because a row-weighted average is also a sum. ADR 0004
+  adds its local training. The asynchronous parameter server has no
   global sum and needs its own loop.

@@ -60,7 +60,8 @@ final case class RunPlan(
     params: Seq[(String, Any)],
     datasetUri: String,
     strategy: String,
-    topology: Option[String]
+    topology: Option[String],
+    localSteps: Option[Int] = None
 )
 
 /** What the coordinator knows after a successful run. */
@@ -209,7 +210,11 @@ object RunRecord {
           obj("id" -> e.id, "repetition" -> e.repetition, "pilot" -> e.pilot)
         ),
         "workload" -> obj("name" -> plan.workload, "params" -> obj(plan.params: _*)),
-        "sync" -> obj("strategy" -> plan.strategy, "topology" -> plan.topology),
+        "sync" -> obj(
+          "strategy" -> plan.strategy,
+          "topology" -> plan.topology,
+          "local_steps" -> plan.localSteps
+        ),
         "allocation" -> obj(
           "mode" -> "static",
           "source" -> "static",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests an image with a coordinator and 4 drivers, each in its own container on this host:
 #   docker/test-cluster.sh TAG [results|failures]
-# Checks every Allreduce topology, all workloads against the prototype's results, that a job ends
+# Checks every Allreduce topology, all workloads against known results, that a job ends
 # with an error when a driver is killed or exceeds its memory limit, and the run records.
 # Without a part it runs both, one after the other. Parts use separate containers, so they can also
 # run at the same time (about 5 GB of memory).
@@ -75,12 +75,23 @@ check_results() {
     python3 bin/check-parity.py $data/logreg/expected.json "$work/manifest.json" 1
   done
 
+  echo "== fedavg"
+  job coordinator run --workload kmeans --sync fedavg --local-steps 3 --k 3 --max-iter 4 --tol 0 \
+    --input /data/input/kmeans/points.csv --initial /data/input/kmeans/initial.csv \
+    --output /data/results/kmeans-fedavg
+  result kmeans-fedavg/run_manifest.json > "$work/manifest.json"
+  python3 bin/check-parity.py $data/kmeans/expected-fedavg.json "$work/manifest.json"
+  job coordinator run --workload logreg --sync fedavg --local-steps 3 --lr 0.5 --max-iter 4 --tol 0 \
+    --input /data/input/logreg/points.csv --output /data/results/logreg-fedavg
+  result logreg-fedavg/run_manifest.json > "$work/manifest.json"
+  python3 bin/check-parity.py $data/logreg/expected-fedavg.json "$work/manifest.json"
+
   echo "== wordcount"
   job coordinator run --workload wordcount --input /data/input/wordcount/text.txt \
     --output /data/results/wordcount
   result wordcount/wordcount_result.tsv | cmp - $data/wordcount/expected.tsv
   echo "word counts are identical"
-  check_records succeeded 9
+  check_records succeeded 11
 }
 
 endless() { # name

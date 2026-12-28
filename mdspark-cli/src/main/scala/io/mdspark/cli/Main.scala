@@ -36,6 +36,10 @@ object Main {
       |kmeans and logreg:
       |  --max-iter N        iteration limit (default: kmeans 20, logreg 30)
       |  --tol X             stop when the centroid shift or the loss change is below X (default 1e-4)
+      |  --sync NAME         allreduce (default): drivers share every step
+      |                      fedavg: drivers train alone, then average their models
+      |  --local-steps N     fedavg only: steps between two averages (default 5);
+      |                      --max-iter then counts the averages
       |  --topology NAME     star (default), ring, tree or native
       |
       |kmeans only:
@@ -68,7 +72,7 @@ object Main {
     "repetition",
     "pilot"
   )
-  private val Training = Set("max-iter", "tol", "topology")
+  private val Training = Set("max-iter", "tol", "topology", "sync", "local-steps")
   private val Specific = Map(
     "kmeans" -> (Training ++ Set("k", "seed", "initial")),
     "logreg" -> (Training ++ Set("lr", "reg", "intercept")),
@@ -123,6 +127,16 @@ object Main {
         val topology = flags.getOrElse("topology", "star")
         if (!Allreduce.Topologies.contains(topology))
           throw new IllegalArgumentException(s"--topology: '$topology' is not available")
+        val localSteps = flags.getOrElse("sync", "allreduce") match {
+          case "allreduce" if flags.contains("local-steps") =>
+            throw new IllegalArgumentException("--local-steps needs --sync fedavg")
+          case "allreduce" => None
+          case "fedavg"    =>
+            val text = flags.getOrElse("local-steps", "5")
+            Some(number("local-steps", text, _.toIntOption.filter(_ > 0)))
+          case other =>
+            throw new IllegalArgumentException(s"--sync: '$other' is not available")
+        }
         val config = JobConfig(
           input,
           shared,
@@ -134,7 +148,8 @@ object Main {
           ),
           tolerance = decimal("tol", "1e-4"),
           seed = number("seed", flags.getOrElse("seed", "42"), _.toLongOption),
-          initialState = flags.get("initial").map(path => readCentroids(Paths.get(path), k))
+          initialState = flags.get("initial").map(path => readCentroids(Paths.get(path), k)),
+          localSteps = localSteps
         )
         Iterative(workload, config, topology)
       }
@@ -204,12 +219,19 @@ object Main {
 
   private def plan(job: Job, experiment: Option[Experiment], mpi: String): RunPlan = {
     def uri(input: Path): String = input.toAbsolutePath.normalize.toUri.toString
-    val (workload, params, input, strategy, topology) = job match {
+    val (workload, params, input, strategy, topology, localSteps) = job match {
       case Iterative(w, c, t) =>
         val limits =
           Seq("maxIter" -> c.maxIterations, "tol" -> c.tolerance, "seed" -> c.seed)
-        (w.name, w.parameters ++ limits, c.input, "allreduce", Some(t))
-      case Batch(w, c) => (w.name, w.parameters, c.input, "none", None)
+        (
+          w.name,
+          w.parameters ++ limits,
+          c.input,
+          if (c.localSteps.isEmpty) "allreduce" else "fedavg",
+          Some(t),
+          c.localSteps
+        )
+      case Batch(w, c) => (w.name, w.parameters, c.input, "none", None, None)
       case _: Bench    => throw new IllegalArgumentException("a benchmark has no run record")
     }
     val versions = Versions(
@@ -229,7 +251,8 @@ object Main {
       params,
       uri(input),
       strategy,
-      topology
+      topology,
+      localSteps
     )
   }
 

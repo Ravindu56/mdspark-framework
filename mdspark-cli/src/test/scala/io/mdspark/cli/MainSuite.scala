@@ -29,6 +29,16 @@ class MainSuite extends munit.FunSuite {
     assert(error("run", "--workload", "logreg", "--input", "a", "--lr", "0").contains("learning"))
   }
 
+  test("FedAvg options") {
+    assertEquals(iterative(minimal).config.localSteps, None)
+    val fedAvg = minimal ++ Seq("--sync", "fedavg")
+    assertEquals(iterative(fedAvg).config.localSteps, Some(5))
+    assertEquals(iterative(fedAvg ++ Seq("--local-steps", "2")).config.localSteps, Some(2))
+    assert(error(fedAvg ++ Seq("--local-steps", "0"): _*).contains("--local-steps"))
+    assert(error(minimal ++ Seq("--local-steps", "2"): _*).contains("--sync fedavg"))
+    assert(error(minimal ++ Seq("--sync", "gossip"): _*).contains("gossip"))
+  }
+
   test("logistic regression options") {
     val args = Seq("run", "--workload", "logreg", "--input", "in.csv")
     val options = iterative(args ++ Seq("--intercept", "false"))

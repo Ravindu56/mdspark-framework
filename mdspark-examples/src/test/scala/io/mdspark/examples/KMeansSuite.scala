@@ -22,10 +22,13 @@ class KMeansSuite extends SparkSuite {
       topology: String = "star",
       k: Int = 3,
       iterations: Int = 10,
-      initial: Option[Array[Double]] = None
+      initial: Option[Array[Double]] = None,
+      localSteps: Option[Int] = None,
+      tolerance: Double = 1e-4
   ): (JobResult, Path) = {
     val out = Files.createTempDirectory("mdspark-out")
-    val config = JobConfig(input, out.resolve("shared"), out, iterations, 1e-4, 42L, initial)
+    val config =
+      JobConfig(input, out.resolve("shared"), out, iterations, tolerance, 42L, initial, localSteps)
     val results = InMemoryTransport.run(drivers + 1) { t =>
       IterativeJob.run(t, Allreduce(topology, t), KMeans(k), config, () => spark)
     }
@@ -69,6 +72,65 @@ class KMeansSuite extends SparkSuite {
       val state = run(input, drivers, topology, initial = initial)._1.state
       state.zip(reference).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
     }
+  }
+
+  test("FedAvg matches the reference in bin/fedavg-reference.py in every topology") {
+    val expected =
+      new ObjectMapper().readTree(resources.resolve("expected-fedavg.json").toFile)
+    for (topology <- Allreduce.Topologies) {
+      val (result, _) = run(
+        resources.resolve("points.csv"),
+        expected.get("drivers").asInt,
+        topology,
+        iterations = expected.get("rounds").asInt,
+        initial = Some(readCsv(resources.resolve("initial.csv"))),
+        localSteps = Some(expected.get("local_steps").asInt),
+        tolerance = 0
+      )
+      val state = expected.get("final_state").elements.asScala.map(_.asDouble).toSeq
+      assertEquals(result.state.length, state.size)
+      state.zip(result.state).foreach { case (e, a) => assertEqualsDouble(a, e, 1e-9) }
+      val objectives = expected.get("objectives").elements.asScala.map(_.asDouble).toSeq
+      assertEquals(result.iterations.size, objectives.size)
+      objectives.zip(result.iterations).foreach { case (e, a) =>
+        assertEqualsDouble(a.objective, e, 1e-6)
+      }
+    }
+  }
+
+  test("FedAvg with one local step equals Allreduce, also for uneven partitions") {
+    val input = csv(clusters.tail) // 599 rows for 3 drivers
+    val initial = Some(Array(1.0, 1.0, 9.0, 9.0, 1e6, 1e6)) // one empty cluster
+    val reference = run(input, 3, initial = initial)._1
+    val fedAvg = run(input, 3, initial = initial, localSteps = Some(1))._1
+    assertEquals(fedAvg.iterations.size, reference.iterations.size)
+    fedAvg.state.zip(reference.state).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
+  }
+
+  test("FedAvg on one driver takes the same steps as Allreduce, in fewer rounds") {
+    val input = csv(clusters)
+    val initial = Some(Array(1.0, 1.0, 9.0, 9.0, 11.0, 11.0))
+    val reference = run(input, 1, iterations = 6, initial = initial, tolerance = 0)._1.state
+    val (result, out) = run(
+      input,
+      1,
+      iterations = 2,
+      initial = initial,
+      localSteps = Some(3),
+      tolerance = 0
+    )
+    result.state.zip(reference).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
+    val manifest = new ObjectMapper().readTree(out.resolve("run_manifest.json").toFile)
+    assertEquals(manifest.get("sync_mode").asText, "fedavg-star")
+    assertEquals(manifest.at("/params/local_steps").asInt, 3)
+  }
+
+  test("a driver without points in a cluster does not pull its centroid") {
+    // Rows go to the drivers in turn: driver 1 holds 0, 1 and 2, driver 2 holds 0, 101 and 103.
+    val input = csv(Seq(0.0, 0.0, 1.0, 101.0, 2.0, 103.0).map(Seq(_)))
+    val initial = Some(Array(0.0, 100.0))
+    val (result, _) = run(input, 2, k = 2, iterations = 1, initial = initial, localSteps = Some(3))
+    assertEquals(result.state.toSeq, Seq(0.75, 102.0))
   }
 
   test("the same seed gives the same centroids") {

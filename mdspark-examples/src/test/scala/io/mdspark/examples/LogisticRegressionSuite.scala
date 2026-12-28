@@ -19,10 +19,19 @@ class LogisticRegressionSuite extends SparkSuite {
       input: Path = points,
       iterations: Int = 15,
       tolerance: Double = 1e-9,
-      topology: String = "star"
+      topology: String = "star",
+      localSteps: Option[Int] = None
   ): JobResult = {
     val out = Files.createTempDirectory("mdspark-out")
-    val config = JobConfig(input, out.resolve("shared"), out, iterations, tolerance, 42L)
+    val config = JobConfig(
+      input,
+      out.resolve("shared"),
+      out,
+      iterations,
+      tolerance,
+      42L,
+      localSteps = localSteps
+    )
     val results = InMemoryTransport.run(drivers + 1) { t =>
       IterativeJob.run(t, Allreduce(topology, t), workload, config, () => spark)
     }
@@ -64,6 +73,43 @@ class LogisticRegressionSuite extends SparkSuite {
     val reference = run(workload, 1, input).state.toSeq
     for ((drivers, topology) <- (2, "star") +: Allreduce.Topologies.map((3, _)))
       assertClose(run(workload, drivers, input, topology = topology).state.toSeq, reference, 1e-12)
+  }
+
+  test("FedAvg matches the reference in bin/fedavg-reference.py in every topology") {
+    val expected =
+      new ObjectMapper().readTree(resources.resolve("expected-fedavg.json").toFile)
+    val workload = LogisticRegression(expected.get("lr").asDouble, expected.get("reg").asDouble)
+    for (topology <- Allreduce.Topologies) {
+      val result = run(
+        workload,
+        expected.get("drivers").asInt,
+        iterations = expected.get("rounds").asInt,
+        tolerance = 0,
+        topology = topology,
+        localSteps = Some(expected.get("local_steps").asInt)
+      )
+      assertClose(result.state.toSeq, numbers(expected.get("final_state")), 1e-9)
+      assertClose(result.iterations.map(_.objective), numbers(expected.get("objectives")), 1e-9)
+    }
+  }
+
+  test("FedAvg with one local step equals Allreduce, also for uneven partitions") {
+    val lines = Files.readAllLines(points).asScala.take(101).asJava
+    val input = Files.write(Files.createTempFile("odd", ".csv"), lines)
+    val workload = LogisticRegression(0.5)
+    // This tolerance stops both runs early.
+    val reference = run(workload, 3, input, 40, 1e-3)
+    val fedAvg = run(workload, 3, input, 40, 1e-3, localSteps = Some(1))
+    assert(reference.hasConverged && reference.iterations.size < 40)
+    assertEquals(fedAvg.iterations.size, reference.iterations.size)
+    assertClose(fedAvg.state.toSeq, reference.state.toSeq, 1e-12)
+  }
+
+  test("FedAvg lowers the loss more per round than Allreduce") {
+    val workload = LogisticRegression(0.05)
+    val allreduce = run(workload, 3, iterations = 5)
+    val fedAvg = run(workload, 3, iterations = 5, localSteps = Some(5))
+    assert(fedAvg.objective < allreduce.objective)
   }
 
   test("the intercept lowers the loss and is zero when switched off") {

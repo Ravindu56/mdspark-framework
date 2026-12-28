@@ -56,7 +56,7 @@ object RunRecords {
             "max_iter" -> config.maxIterations,
             "tol" -> config.tolerance,
             "seed" -> config.seed
-          ): _*
+          ) ++ config.localSteps.map("local_steps" -> _): _*
         ),
         "dataset" -> describe(config.input, dataset),
         "rows_used" -> result.totalRows,

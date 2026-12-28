@@ -68,4 +68,22 @@ trait IterativeWorkload {
 
   /** Objective, over all rows, of the state the update was computed at. */
   def objective(globalUpdate: Array[Double]): Double
+
+  /** For FedAvg: a model that a driver trained on its own rows, as an additive update.
+    *
+    * The result has the layout of an update, so `objective` can read the sum over all drivers. Each
+    * value of the model is multiplied by its weight in the average.
+    *
+    * @param first
+    *   the driver's update at the global state, where its local steps began. It gives the
+    *   objective.
+    * @param last
+    *   the driver's update that led to `model`. It gives the weights.
+    */
+  def modelUpdate(model: Array[Double], first: Array[Double], last: Array[Double]): Array[Double]
+
+  /** For FedAvg: the weighted average, from the sum of all model updates. `state` is the global
+    * state before the local steps.
+    */
+  def averageModel(state: Array[Double], globalModelUpdate: Array[Double]): Array[Double]
 }
