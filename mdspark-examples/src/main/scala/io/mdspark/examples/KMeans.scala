@@ -45,6 +45,9 @@ final case class KMeans(k: Int) extends IterativeWorkload {
 
   override def objective(globalUpdate: Array[Double]): Double = globalUpdate.last
 
+  /** The new centroids are the means of all points, however many of them were assigned anew. */
+  override def partialStep(share: Double): Double = 1.0
+
   /** Each centroid counts with the points that it was computed from, so a driver without points in
     * a cluster does not pull that centroid. All drivers start a round from the same centroids, so
     * cluster `i` is the same cluster everywhere and needs no matching.

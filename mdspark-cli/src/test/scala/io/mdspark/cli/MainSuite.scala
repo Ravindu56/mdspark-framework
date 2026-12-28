@@ -1,5 +1,6 @@
 package io.mdspark.cli
 
+import io.mdspark.core.SyncMode
 import io.mdspark.metrics.Experiment
 
 class MainSuite extends munit.FunSuite {
@@ -30,13 +31,23 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("FedAvg options") {
-    assertEquals(iterative(minimal).config.localSteps, None)
+    assertEquals(iterative(minimal).config.mode, SyncMode.Allreduce)
     val fedAvg = minimal ++ Seq("--sync", "fedavg")
-    assertEquals(iterative(fedAvg).config.localSteps, Some(5))
-    assertEquals(iterative(fedAvg ++ Seq("--local-steps", "2")).config.localSteps, Some(2))
-    assert(error(fedAvg ++ Seq("--local-steps", "0"): _*).contains("--local-steps"))
+    assertEquals(iterative(fedAvg).config.mode, SyncMode.FedAvg(5))
+    assertEquals(iterative(fedAvg ++ Seq("--local-steps", "2")).config.mode, SyncMode.FedAvg(2))
+    assert(error(fedAvg ++ Seq("--local-steps", "0"): _*).contains("local step"))
     assert(error(minimal ++ Seq("--local-steps", "2"): _*).contains("--sync fedavg"))
     assert(error(minimal ++ Seq("--sync", "gossip"): _*).contains("gossip"))
+  }
+
+  test("parameter server options") {
+    val server = minimal ++ Seq("--sync", "parameter-server")
+    assertEquals(iterative(server).config.mode, SyncMode.ParameterServer(1))
+    val bound = server :+ "--staleness-bound"
+    assertEquals(iterative(bound :+ "0").config.mode, SyncMode.ParameterServer(0))
+    assert(error(bound :+ "-1": _*).contains("staleness"))
+    assert(error(server ++ Seq("--topology", "ring"): _*).contains("--topology"))
+    assert(error(minimal ++ Seq("--staleness-bound", "1"): _*).contains("--sync parameter-server"))
   }
 
   test("logistic regression options") {

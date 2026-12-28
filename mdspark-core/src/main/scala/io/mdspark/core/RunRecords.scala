@@ -23,9 +23,9 @@ object RunRecords {
     Files.createDirectories(output)
     val (change, objective) = workload.metricNames
     val header =
-      s"iteration,spark_time_s,sync_time_s,iter_time_s,$change,$objective,barrier_wait_s"
+      s"iteration,spark_time_s,sync_time_s,iter_time_s,$change,$objective,barrier_wait_s,staleness"
     val rows = result.iterations.map { r =>
-      "%d,%.6f,%.6f,%.6f,%s,%s,%.6f".formatLocal(
+      "%d,%.6f,%.6f,%.6f,%s,%s,%.6f,%d".formatLocal(
         Locale.ROOT,
         r.iteration,
         r.computeTime,
@@ -33,7 +33,8 @@ object RunRecords {
         r.totalTime,
         r.change,
         r.objective,
-        r.barrierWait
+        r.barrierWait,
+        r.staleness
       )
     }
     Files.write(output.resolve(s"${workload.name}_metrics_rank$rank.csv"), (header +: rows).asJava)
@@ -56,7 +57,11 @@ object RunRecords {
             "max_iter" -> config.maxIterations,
             "tol" -> config.tolerance,
             "seed" -> config.seed
-          ) ++ config.localSteps.map("local_steps" -> _): _*
+          ) ++ (config.mode match {
+            case SyncMode.Allreduce              => Nil
+            case SyncMode.FedAvg(steps)          => Seq("local_steps" -> steps)
+            case SyncMode.ParameterServer(bound) => Seq("staleness_bound" -> bound)
+          }): _*
         ),
         "dataset" -> describe(config.input, dataset),
         "rows_used" -> result.totalRows,

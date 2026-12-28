@@ -70,6 +70,12 @@ final class MpiTransport extends Transport {
     buffer.toArray(JAVA_DOUBLE)
   }
 
+  override def receiveAny(length: Int): (Int, Array[Double]) = native { arena =>
+    val buffer = arena.allocate(JAVA_DOUBLE, length.toLong)
+    val source = MpiLibrary.receiveAny(buffer, length, MpiLibrary.DoubleType, Tag)
+    (source, buffer.toArray(JAVA_DOUBLE))
+  }
+
   override def sendReceive(
       values: Array[Double],
       dest: Int,

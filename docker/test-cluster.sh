@@ -86,12 +86,39 @@ check_results() {
   result logreg-fedavg/run_manifest.json > "$work/manifest.json"
   python3 bin/check-parity.py $data/logreg/expected-fedavg.json "$work/manifest.json"
 
+  # Bound 0 must give the model of Allreduce. With bound 2 the model depends on the timing.
+  for bound in 0 2; do
+    echo "== parameter server, staleness bound $bound"
+    job coordinator run --workload kmeans --sync parameter-server --staleness-bound "$bound" --k 3 \
+      --max-iter 10 --input /data/input/kmeans/points.csv \
+      --initial /data/input/kmeans/initial.csv --output "/data/results/kmeans-ps-$bound"
+    result "kmeans-ps-$bound/run_manifest.json" > "$work/kmeans-ps-$bound.json"
+    job coordinator run --workload logreg --sync parameter-server --staleness-bound "$bound" \
+      --intercept false --lr 0.5 --max-iter 40 --tol 0.001 \
+      --input /data/input/logreg/points.csv --output "/data/results/logreg-ps-$bound"
+    result "logreg-ps-$bound/run_manifest.json" > "$work/logreg-ps-$bound.json"
+  done
+  python3 bin/check-parity.py $data/kmeans/expected.json "$work/kmeans-ps-0.json"
+  python3 bin/check-parity.py $data/logreg/expected.json "$work/logreg-ps-0.json" 1
+  python3 - "$work" <<'PY'
+import json
+import sys
+
+for workload, limit in ("kmeans", 0.01), ("logreg", 0.05):
+    exact, stale = (
+        json.load(open(f"{sys.argv[1]}/{workload}-ps-{bound}.json"))["final_objective"]
+        for bound in (0, 2)
+    )
+    print(f"{workload}: objective {exact:.6g} with bound 0, {stale:.6g} with bound 2")
+    assert abs(stale / exact - 1) < limit
+PY
+
   echo "== wordcount"
   job coordinator run --workload wordcount --input /data/input/wordcount/text.txt \
     --output /data/results/wordcount
   result wordcount/wordcount_result.tsv | cmp - $data/wordcount/expected.tsv
   echo "word counts are identical"
-  check_records succeeded 11
+  check_records succeeded 15
 }
 
 endless() { # name

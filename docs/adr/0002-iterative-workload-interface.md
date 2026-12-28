@@ -40,5 +40,4 @@ including an early stop.
 - The prototype's Allreduce mode has no intercept. Ours fits one by default; parity runs use
   `--intercept false`.
 - FedAvg can use the same transport, because a row-weighted average is also a sum. ADR 0004
-  adds its local training. The asynchronous parameter server has no
-  global sum and needs its own loop.
+  adds its local training. The asynchronous parameter server needs its own loop (ADR 0005).

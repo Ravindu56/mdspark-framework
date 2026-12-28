@@ -69,6 +69,11 @@ trait IterativeWorkload {
   /** Objective, over all rows, of the state the update was computed at. */
   def objective(globalUpdate: Array[Double]): Double
 
+  /** For the parameter server: how far to go towards `nextState`, from 0 to 1, when only `share` of
+    * the drivers sent a new update since the last step. Must be 1 if `share` is 1.
+    */
+  def partialStep(share: Double): Double
+
   /** For FedAvg: a model that a driver trained on its own rows, as an additive update.
     *
     * The result has the layout of an update, so `objective` can read the sum over all drivers. Each

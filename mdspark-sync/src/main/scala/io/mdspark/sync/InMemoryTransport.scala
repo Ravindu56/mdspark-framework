@@ -43,6 +43,14 @@ object InMemoryTransport {
       queues(source)(dest).dequeue()
     }
 
+    /** Takes turns, so that a fast rank cannot keep the others waiting. */
+    def takeAny(dest: Int, after: Int): (Int, AnyRef) = synchronized {
+      val order = (1 to size).map(i => (after + i) % size)
+      waitUntil(order.exists(queues(_)(dest).nonEmpty))
+      val source = order.find(queues(_)(dest).nonEmpty).get
+      (source, queues(source)(dest).dequeue())
+    }
+
     def abort(): Unit = synchronized {
       aborted = true
       notifyAll()
@@ -113,8 +121,18 @@ object InMemoryTransport {
     override def send(values: Array[Double], dest: Int): Unit =
       shared.put(values.clone(), rank, dest)
 
-    override def receive(length: Int, source: Int): Array[Double] = {
-      val values = shared.take(source, rank).asInstanceOf[Array[Double]]
+    override def receive(length: Int, source: Int): Array[Double] =
+      doubles(shared.take(source, rank), length)
+
+    private var lastSource = rank
+    override def receiveAny(length: Int): (Int, Array[Double]) = {
+      val (source, message) = shared.takeAny(rank, lastSource)
+      lastSource = source
+      (source, doubles(message, length))
+    }
+
+    private def doubles(message: AnyRef, length: Int): Array[Double] = {
+      val values = message.asInstanceOf[Array[Double]]
       require(values.length == length, s"expected $length values, got ${values.length}")
       values
     }

@@ -61,7 +61,8 @@ final case class RunPlan(
     datasetUri: String,
     strategy: String,
     topology: Option[String],
-    localSteps: Option[Int] = None
+    localSteps: Option[Int] = None,
+    stalenessBound: Option[Int] = None
 )
 
 /** What the coordinator knows after a successful run. */
@@ -213,6 +214,7 @@ object RunRecord {
         "sync" -> obj(
           "strategy" -> plan.strategy,
           "topology" -> plan.topology,
+          "staleness_bound" -> plan.stalenessBound,
           "local_steps" -> plan.localSteps
         ),
         "allocation" -> obj(

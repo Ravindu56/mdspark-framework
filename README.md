@@ -20,7 +20,11 @@ Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two 
 
 ### Synchronisation
 
-By default the drivers share every step (`--sync allreduce`). With `--sync fedavg --local-steps 5` each driver takes 5 steps on its own rows before the models are averaged, so an iteration in the results is one round of 5 steps. Both work with every `--topology`. See [ADR 0004](docs/adr/0004-fedavg-uses-the-global-step.md) for how to compare them.
+By default the drivers share every step (`--sync allreduce`). With `--sync fedavg --local-steps 5` each driver takes 5 steps on its own rows before the models are averaged, so an iteration in the results is one round of 5 steps. Both work with every `--topology`.
+
+With `--sync parameter-server --staleness-bound 1` a driver does not wait for the others, unless it is more than one round ahead of the slowest one. This helps when some drivers are slower than others. Results then differ slightly from run to run.
+
+Read [ADR 0004](docs/adr/0004-fedavg-uses-the-global-step.md) and [ADR 0005](docs/adr/0005-parameter-server.md) before you compare the modes.
 
 ### In containers
 
@@ -38,7 +42,6 @@ Every run, successful or not, adds one line to `runs.jsonl` in its output folder
 
 ## Not built yet
 
-- The parameter server
 - Checkpoints, the job file (C2) and the metrics endpoint (C4) of the [contract drafts](mdspark-api/contracts/README.md)
 - `mdspark-allocator` and `mdspark-operator`
 - Published images. Everything so far was run on one host.
@@ -97,7 +100,7 @@ The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([AD
 ## Documentation
 
 - [Base specification](docs/specs/mdspark-base-spec.md): architecture, contracts, module design, evaluation plan, milestones and the 16 settled decisions.
-- `docs/adr/`: architecture decision records (0001 to 0004 so far).
+- `docs/adr/`: architecture decision records (0001 to 0005 so far).
 
 ## Contributing
 
