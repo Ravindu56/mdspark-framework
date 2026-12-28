@@ -6,10 +6,6 @@ import org.apache.spark.SparkContext
 
 import io.mdspark.api.{SyncStrategy, Transport}
 
-/** @param localSteps
-  *   steps that each driver takes on its own rows before the models are averaged (FedAvg). None
-  *   shares every step (Allreduce).
-  */
 final case class JobConfig(
     input: Path,
     sharedStorage: Path,
@@ -18,14 +14,19 @@ final case class JobConfig(
     tolerance: Double,
     seed: Long,
     initialState: Option[Array[Double]] = None,
-    localSteps: Option[Int] = None
-) {
-  require(localSteps.forall(_ > 0), "a driver must take at least one local step")
-}
+    mode: SyncMode = SyncMode.Allreduce
+)
 
 /** One round of synchronisation. With FedAvg, `computeTime` covers all local steps of the round.
   *
+  * With the parameter server, the drivers' records are their own rounds. `change` and `objective`
+  * are the server's latest values. The coordinator has a record for each round that all drivers
+  * finished.
+  *
   * Times in seconds. `syncTime` includes `barrierWait`, the time spent waiting for slower ranks.
+  *
+  * @param staleness
+  *   steps that the parameter server took while this driver computed. 0 in the other modes.
   */
 final case class IterationRecord(
     iteration: Int,
@@ -34,7 +35,8 @@ final case class IterationRecord(
     barrierWait: Double,
     totalTime: Double,
     change: Double,
-    objective: Double
+    objective: Double,
+    staleness: Int = 0
 )
 
 final case class JobResult(
@@ -94,58 +96,26 @@ object IterativeJob {
 
       // Rank 1 seeds every driver. It also acts as the ready barrier (MDS-EXE-007).
       val rowsUsed = transport.allreduceSum(Array(data.fold(0.0)(_._1.rows.toDouble)))(0).toLong
-      var state = transport.broadcast(
+      val initial = transport.broadcast(
         if (transport.rank == 1)
           config.initialState.getOrElse(data.get._1.initialState(config.seed))
         else Array.emptyDoubleArray,
         root = 1
       )
-      val updateLength = workload.updateLength(state.length)
+      val updateLength = workload.updateLength(initial.length)
 
       def localUpdate(at: Array[Double]): Array[Double] =
         data.fold(new Array[Double](updateLength))(_._1.localUpdate(at))
 
       val loopStarted = System.nanoTime()
-      val records = Seq.newBuilder[IterationRecord]
-      var iteration = 0
-      var converged = false
-      var objective = Double.PositiveInfinity
-      while (iteration < config.maxIterations && !converged) {
-        iteration += 1
-        val iterationStarted = System.nanoTime()
-        val update = config.localSteps match {
-          case Some(steps) if !coordinator =>
-            trainLocally(workload, config, state, iteration, steps, localUpdate)
-          case _ => localUpdate(state)
-        }
-        val computeTime = seconds(iterationStarted)
-
-        val syncStarted = System.nanoTime()
-        transport.barrier()
-        val barrierWait = seconds(syncStarted)
-        val global = sync.sync(update)
-        // Only the coordinator decides, so all ranks hold the same state and stop together.
-        val message = transport.broadcast(
-          if (coordinator) decide(workload, config, state, global, objective, iteration)
-          else Array.emptyDoubleArray,
-          root = 0
-        )
-        val syncTime = seconds(syncStarted)
-
-        val change = message(0)
-        objective = message(1)
-        state = message.drop(2)
-        converged = change < config.tolerance
-        records += IterationRecord(
-          iteration,
-          computeTime,
-          syncTime,
-          barrierWait,
-          seconds(iterationStarted),
-          change,
-          objective
-        )
+      val training = config.mode match {
+        case SyncMode.ParameterServer(bound) if coordinator =>
+          serve(transport, workload, config, bound, initial)
+        case _: SyncMode.ParameterServer => work(transport, config, initial, localUpdate)
+        case _ => trainInStep(transport, sync, workload, config, initial, localUpdate)
       }
+      import training.{objective, state}
+      var converged = training.converged
       val totalTime = seconds(started)
       val processingTime = seconds(loopStarted)
       val finishedAtMs = System.currentTimeMillis()
@@ -158,7 +128,7 @@ object IterativeJob {
       val result = JobResult(
         state,
         statistics,
-        records.result(),
+        training.records,
         converged,
         finalObjective,
         rowsUsed,
@@ -174,7 +144,11 @@ object IterativeJob {
       RunRecords.writeRank(config.output, workload, transport.rank, result)
       shard.left.foreach { p =>
         val mode =
-          if (config.localSteps.isEmpty) sync.name else sync.name.replace("allreduce", "fedavg")
+          config.mode match {
+            case SyncMode.Allreduce          => sync.name
+            case _: SyncMode.FedAvg          => sync.name.replace("allreduce", "fedavg")
+            case _: SyncMode.ParameterServer => config.mode.strategy
+          }
         RunRecords.writeManifest(config, workload, mode, transport.size - 1, p, result)
       }
       result
@@ -182,6 +156,163 @@ object IterativeJob {
       data.foreach(_._1.close())
       shard.left.foreach(Partitioner.remove)
     }
+  }
+
+  /** What the training loop leaves on every rank. Only the records differ between ranks. */
+  private final case class Training(
+      state: Array[Double],
+      records: Seq[IterationRecord],
+      converged: Boolean,
+      objective: Double
+  )
+
+  /** Allreduce and FedAvg: all ranks go through the iterations together. */
+  private def trainInStep(
+      transport: Transport,
+      sync: SyncStrategy,
+      workload: IterativeWorkload,
+      config: JobConfig,
+      initial: Array[Double],
+      localUpdate: Array[Double] => Array[Double]
+  ): Training = {
+    val coordinator = transport.rank == 0
+    var state = initial
+    val records = Seq.newBuilder[IterationRecord]
+    var iteration = 0
+    var converged = false
+    var objective = Double.PositiveInfinity
+    while (iteration < config.maxIterations && !converged) {
+      iteration += 1
+      val iterationStarted = System.nanoTime()
+      val update = config.mode match {
+        case SyncMode.FedAvg(steps) if !coordinator =>
+          trainLocally(workload, config, state, iteration, steps, localUpdate)
+        case _ => localUpdate(state)
+      }
+      val computeTime = seconds(iterationStarted)
+
+      val syncStarted = System.nanoTime()
+      transport.barrier()
+      val barrierWait = seconds(syncStarted)
+      val global = sync.sync(update)
+      // Only the coordinator decides, so all ranks hold the same state and stop together.
+      val message = transport.broadcast(
+        if (coordinator) decide(workload, config, state, global, objective, iteration)
+        else Array.emptyDoubleArray,
+        root = 0
+      )
+      val syncTime = seconds(syncStarted)
+
+      val change = message(0)
+      objective = message(1)
+      state = message.drop(2)
+      converged = change < config.tolerance
+      records += IterationRecord(
+        iteration,
+        computeTime,
+        syncTime,
+        barrierWait,
+        seconds(iterationStarted),
+        change,
+        objective
+      )
+    }
+    Training(state, records.result(), converged, objective)
+  }
+
+  // A reply holds four values (stop, staleness, change, objective), the seconds for which the server
+  // held the driver back, and then the state.
+  private val ReplyHeader = 5
+
+  /** The coordinator's side of the parameter server. */
+  private def serve(
+      transport: Transport,
+      workload: IterativeWorkload,
+      config: JobConfig,
+      stalenessBound: Int,
+      initial: Array[Double]
+  ): Training = {
+    val server = new ParameterServer(
+      workload,
+      initial,
+      transport.size - 1,
+      config.maxIterations,
+      config.tolerance,
+      stalenessBound
+    )
+    val updateLength = workload.updateLength(initial.length)
+    val arrivals = new Array[Long](transport.size)
+    val records = Seq.newBuilder[IterationRecord]
+    var roundStarted = System.nanoTime()
+    while (!server.finished) {
+      val (rank, update) = transport.receiveAny(updateLength)
+      arrivals(rank) = System.nanoTime()
+      val roundsBefore = server.completedRounds
+      server.push(rank, update).foreach { reply =>
+        val header = Array(
+          if (reply.stop) 1.0 else 0.0,
+          reply.staleness.toDouble,
+          server.change,
+          server.objective,
+          seconds(arrivals(reply.rank))
+        )
+        transport.send(header ++ server.state, reply.rank)
+      }
+      if (server.completedRounds > roundsBefore) {
+        val time = seconds(roundStarted)
+        roundStarted = System.nanoTime()
+        records += IterationRecord(
+          server.completedRounds,
+          computeTime = 0,
+          syncTime = time,
+          barrierWait = 0,
+          totalTime = time,
+          server.change,
+          server.objective
+        )
+      }
+    }
+    // The drivers stopped at different moments, so their states differ.
+    val last = Array(if (server.converged) 1.0 else 0.0, server.objective)
+    transport.broadcast(last ++ server.state, root = 0)
+    Training(server.state, records.result(), server.converged, server.objective)
+  }
+
+  /** A driver's side of the parameter server. */
+  private def work(
+      transport: Transport,
+      config: JobConfig,
+      initial: Array[Double],
+      localUpdate: Array[Double] => Array[Double]
+  ): Training = {
+    var state = initial
+    val records = Seq.newBuilder[IterationRecord]
+    var iteration = 0
+    var stop = false
+    while (!stop) {
+      iteration += 1
+      val iterationStarted = System.nanoTime()
+      val update = localUpdate(state)
+      val computeTime = seconds(iterationStarted)
+      val syncStarted = System.nanoTime()
+      transport.send(update, 0)
+      val reply = transport.receive(ReplyHeader + state.length, 0)
+      val syncTime = seconds(syncStarted)
+      stop = reply(0) == 1.0
+      state = reply.drop(ReplyHeader)
+      records += IterationRecord(
+        iteration,
+        computeTime,
+        syncTime,
+        barrierWait = math.min(reply(4), syncTime),
+        seconds(iterationStarted),
+        change = reply(2),
+        objective = reply(3),
+        staleness = reply(1).toInt
+      )
+    }
+    val last = transport.broadcast(Array.emptyDoubleArray, root = 0)
+    Training(last.drop(2), records.result(), last(0) == 1.0, last(1))
   }
 
   /** Sums the drivers' statistics. The coordinator learns their length from rank 1. */
@@ -233,20 +364,19 @@ object IterativeJob {
   ): Array[Double] = {
     val objective = workload.objective(global)
     def next =
-      if (config.localSteps.isDefined) workload.averageModel(state, global)
-      else workload.nextState(state, global, iteration, config.maxIterations)
+      config.mode match {
+        case _: SyncMode.FedAvg => workload.averageModel(state, global)
+        case _ => workload.nextState(state, global, iteration, config.maxIterations)
+      }
     workload.stopRule match {
       case StopRule.StateChange =>
         val stepped = next
-        Array(distance(state, stepped), objective) ++ stepped
+        Array(ParameterServer.distance(state, stepped), objective) ++ stepped
       case StopRule.ObjectiveChange =>
         val change = math.abs(previousObjective - objective)
         Array(change, objective) ++ (if (change < config.tolerance) state else next)
     }
   }
-
-  private def distance(a: Array[Double], b: Array[Double]): Double =
-    math.sqrt(a.indices.iterator.map(i => math.pow(b(i) - a(i), 2)).sum)
 
   private def seconds(since: Long): Double = (System.nanoTime() - since) / 1e9
 }

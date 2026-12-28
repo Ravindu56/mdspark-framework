@@ -6,7 +6,7 @@ import scala.jdk.CollectionConverters._
 
 import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
 
-import io.mdspark.core.{IterativeJob, JobConfig, JobResult}
+import io.mdspark.core.{IterativeJob, JobConfig, JobResult, SyncMode}
 import io.mdspark.sync.{Allreduce, InMemoryTransport}
 
 class LogisticRegressionSuite extends SparkSuite {
@@ -20,7 +20,7 @@ class LogisticRegressionSuite extends SparkSuite {
       iterations: Int = 15,
       tolerance: Double = 1e-9,
       topology: String = "star",
-      localSteps: Option[Int] = None
+      mode: SyncMode = SyncMode.Allreduce
   ): JobResult = {
     val out = Files.createTempDirectory("mdspark-out")
     val config = JobConfig(
@@ -30,7 +30,7 @@ class LogisticRegressionSuite extends SparkSuite {
       iterations,
       tolerance,
       42L,
-      localSteps = localSteps
+      mode = mode
     )
     val results = InMemoryTransport.run(drivers + 1) { t =>
       IterativeJob.run(t, Allreduce(topology, t), workload, config, () => spark)
@@ -86,7 +86,7 @@ class LogisticRegressionSuite extends SparkSuite {
         iterations = expected.get("rounds").asInt,
         tolerance = 0,
         topology = topology,
-        localSteps = Some(expected.get("local_steps").asInt)
+        mode = SyncMode.FedAvg(expected.get("local_steps").asInt)
       )
       assertClose(result.state.toSeq, numbers(expected.get("final_state")), 1e-9)
       assertClose(result.iterations.map(_.objective), numbers(expected.get("objectives")), 1e-9)
@@ -99,7 +99,7 @@ class LogisticRegressionSuite extends SparkSuite {
     val workload = LogisticRegression(0.5)
     // This tolerance stops both runs early.
     val reference = run(workload, 3, input, 40, 1e-3)
-    val fedAvg = run(workload, 3, input, 40, 1e-3, localSteps = Some(1))
+    val fedAvg = run(workload, 3, input, 40, 1e-3, mode = SyncMode.FedAvg(1))
     assert(reference.hasConverged && reference.iterations.size < 40)
     assertEquals(fedAvg.iterations.size, reference.iterations.size)
     assertClose(fedAvg.state.toSeq, reference.state.toSeq, 1e-12)
@@ -108,8 +108,33 @@ class LogisticRegressionSuite extends SparkSuite {
   test("FedAvg lowers the loss more per round than Allreduce") {
     val workload = LogisticRegression(0.05)
     val allreduce = run(workload, 3, iterations = 5)
-    val fedAvg = run(workload, 3, iterations = 5, localSteps = Some(5))
+    val fedAvg = run(workload, 3, iterations = 5, mode = SyncMode.FedAvg(5))
     assert(fedAvg.objective < allreduce.objective)
+  }
+
+  test("the parameter server with bound 0 equals Allreduce, with and without an early stop") {
+    val lines = Files.readAllLines(points).asScala.take(101).asJava
+    val input = Files.write(Files.createTempFile("odd", ".csv"), lines)
+    val workload = LogisticRegression(0.5)
+    for (iterations <- Seq(5, 40)) {
+      val reference = run(workload, 3, input, iterations, 1e-3)
+      val result =
+        run(workload, 3, input, iterations, 1e-3, mode = SyncMode.ParameterServer(0))
+      assertEquals(reference.hasConverged, iterations == 40)
+      assertEquals(result.hasConverged, reference.hasConverged)
+      assertEquals(result.iterations.size, reference.iterations.size)
+      assertEquals(result.state.toSeq, reference.state.toSeq)
+      assertEquals(result.iterations.map(_.objective), reference.iterations.map(_.objective))
+    }
+  }
+
+  test("the parameter server finds the model of Allreduce when drivers do not wait") {
+    // Stronger regularisation brings both to the optimum within the test.
+    val workload = LogisticRegression(1.0, regularisation = 0.1)
+    val reference = run(workload, 4, iterations = 120, tolerance = 0)
+    val result =
+      run(workload, 4, iterations = 120, tolerance = 0, mode = SyncMode.ParameterServer(3))
+    assertClose(result.state.toSeq, reference.state.toSeq, 1e-4)
   }
 
   test("the intercept lowers the loss and is zero when switched off") {

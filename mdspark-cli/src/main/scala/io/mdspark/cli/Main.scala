@@ -40,7 +40,10 @@ object Main {
       |                      fedavg: drivers train alone, then average their models
       |  --local-steps N     fedavg only: steps between two averages (default 5);
       |                      --max-iter then counts the averages
-      |  --topology NAME     star (default), ring, tree or native
+      |                      parameter-server: drivers do not wait for each other
+      |  --staleness-bound N parameter-server only: rounds that a driver may be ahead of the
+      |                      slowest one (default 1); 0 gives the same model as allreduce
+      |  --topology NAME     star (default), ring, tree or native; not for parameter-server
       |
       |kmeans only:
       |  --k N               clusters (default 5)
@@ -72,7 +75,8 @@ object Main {
     "repetition",
     "pilot"
   )
-  private val Training = Set("max-iter", "tol", "topology", "sync", "local-steps")
+  private val Training =
+    Set("max-iter", "tol", "topology", "sync", "local-steps", "staleness-bound")
   private val Specific = Map(
     "kmeans" -> (Training ++ Set("k", "seed", "initial")),
     "logreg" -> (Training ++ Set("lr", "reg", "intercept")),
@@ -127,16 +131,7 @@ object Main {
         val topology = flags.getOrElse("topology", "star")
         if (!Allreduce.Topologies.contains(topology))
           throw new IllegalArgumentException(s"--topology: '$topology' is not available")
-        val localSteps = flags.getOrElse("sync", "allreduce") match {
-          case "allreduce" if flags.contains("local-steps") =>
-            throw new IllegalArgumentException("--local-steps needs --sync fedavg")
-          case "allreduce" => None
-          case "fedavg"    =>
-            val text = flags.getOrElse("local-steps", "5")
-            Some(number("local-steps", text, _.toIntOption.filter(_ > 0)))
-          case other =>
-            throw new IllegalArgumentException(s"--sync: '$other' is not available")
-        }
+        val mode = syncMode(flags)
         val config = JobConfig(
           input,
           shared,
@@ -149,7 +144,7 @@ object Main {
           tolerance = decimal("tol", "1e-4"),
           seed = number("seed", flags.getOrElse("seed", "42"), _.toLongOption),
           initialState = flags.get("initial").map(path => readCentroids(Paths.get(path), k)),
-          localSteps = localSteps
+          mode = mode
         )
         Iterative(workload, config, topology)
       }
@@ -176,6 +171,26 @@ object Main {
       val experiment = flags.get("experiment").map(Experiment(_, repetition, pilot))
       Right(Options(job, cores, experiment))
     } catch { case e: IllegalArgumentException => Left(e.getMessage) }
+  }
+
+  private def syncMode(flags: Map[String, String]): SyncMode = {
+    val name = flags.getOrElse("sync", "allreduce")
+    def refuse(message: String) = throw new IllegalArgumentException(message)
+    def count(flag: String, default: Int): Int = flags.get(flag).fold(default) { text =>
+      text.toIntOption.getOrElse(refuse(s"--$flag: '$text' is not valid"))
+    }
+    Seq("local-steps" -> "fedavg", "staleness-bound" -> "parameter-server").foreach {
+      case (flag, mode) =>
+        if (flags.contains(flag) && name != mode) refuse(s"--$flag needs --sync $mode")
+    }
+    name match {
+      case "allreduce"        => SyncMode.Allreduce
+      case "fedavg"           => SyncMode.FedAvg(count("local-steps", 5))
+      case "parameter-server" =>
+        if (flags.contains("topology")) refuse("--topology does not apply to parameter-server")
+        SyncMode.ParameterServer(count("staleness-bound", 1))
+      case other => refuse(s"--sync: '$other' is not available")
+    }
   }
 
   private def readCentroids(path: Path, k: Int): Array[Double] = {
@@ -219,19 +234,12 @@ object Main {
 
   private def plan(job: Job, experiment: Option[Experiment], mpi: String): RunPlan = {
     def uri(input: Path): String = input.toAbsolutePath.normalize.toUri.toString
-    val (workload, params, input, strategy, topology, localSteps) = job match {
+    val (workload, params, input, mode, topology) = job match {
       case Iterative(w, c, t) =>
         val limits =
           Seq("maxIter" -> c.maxIterations, "tol" -> c.tolerance, "seed" -> c.seed)
-        (
-          w.name,
-          w.parameters ++ limits,
-          c.input,
-          if (c.localSteps.isEmpty) "allreduce" else "fedavg",
-          Some(t),
-          c.localSteps
-        )
-      case Batch(w, c) => (w.name, w.parameters, c.input, "none", None, None)
+        (w.name, w.parameters ++ limits, c.input, Some(c.mode), Some(t))
+      case Batch(w, c) => (w.name, w.parameters, c.input, None, None)
       case _: Bench    => throw new IllegalArgumentException("a benchmark has no run record")
     }
     val versions = Versions(
@@ -250,9 +258,10 @@ object Main {
       workload,
       params,
       uri(input),
-      strategy,
-      topology,
-      localSteps
+      mode.fold("none")(_.strategy),
+      topology.filterNot(_ => mode.exists(_.isInstanceOf[SyncMode.ParameterServer])),
+      mode.collect { case SyncMode.FedAvg(steps) => steps },
+      mode.collect { case SyncMode.ParameterServer(bound) => bound }
     )
   }
 

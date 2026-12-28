@@ -129,6 +129,23 @@ private[sync] object MpiLibrary {
       recvFn.invoke(buffer, count, dataType, source, tag, World, MemorySegment.NULL)
     )
 
+  private val AnySource = -1
+
+  /** Returns the rank that sent the message. `MPI_Status` takes 24 bytes in Open MPI and starts
+    * with the source.
+    */
+  def receiveAny(buffer: MemorySegment, count: Int, dataType: MemorySegment, tag: Int): Int = {
+    val arena = Arena.ofConfined()
+    try {
+      val status = arena.allocate(24L, 8L)
+      check(
+        "MPI_Recv",
+        recvFn.invoke(buffer, count, dataType, AnySource, tag, World, status)
+      )
+      status.get(JAVA_INT, 0L)
+    } finally arena.close()
+  }
+
   /** Both messages hold doubles. */
   def sendReceive(
       out: MemorySegment,

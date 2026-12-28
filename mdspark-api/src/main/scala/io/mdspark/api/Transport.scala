@@ -25,6 +25,9 @@ trait Transport {
   /** Receives exactly `length` values from `source`. */
   def receive(length: Int, source: Int): Array[Double]
 
+  /** Receives exactly `length` values from whichever rank sent first, and returns that rank. */
+  def receiveAny(length: Int): (Int, Array[Double])
+
   /** Sends to `dest` and receives `length` values from `source` at the same time. Use it where
     * ranks send in a circle: with separate calls, all of them could wait in `send`.
     */

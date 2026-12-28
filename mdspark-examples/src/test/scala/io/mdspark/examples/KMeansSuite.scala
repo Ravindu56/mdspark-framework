@@ -7,7 +7,7 @@ import scala.util.Random
 
 import com.fasterxml.jackson.databind.ObjectMapper
 
-import io.mdspark.core.{IterativeJob, JobConfig, JobResult}
+import io.mdspark.core.{IterativeJob, JobConfig, JobResult, SyncMode}
 import io.mdspark.sync.{Allreduce, InMemoryTransport}
 
 class KMeansSuite extends SparkSuite {
@@ -23,12 +23,12 @@ class KMeansSuite extends SparkSuite {
       k: Int = 3,
       iterations: Int = 10,
       initial: Option[Array[Double]] = None,
-      localSteps: Option[Int] = None,
+      mode: SyncMode = SyncMode.Allreduce,
       tolerance: Double = 1e-4
   ): (JobResult, Path) = {
     val out = Files.createTempDirectory("mdspark-out")
     val config =
-      JobConfig(input, out.resolve("shared"), out, iterations, tolerance, 42L, initial, localSteps)
+      JobConfig(input, out.resolve("shared"), out, iterations, tolerance, 42L, initial, mode)
     val results = InMemoryTransport.run(drivers + 1) { t =>
       IterativeJob.run(t, Allreduce(topology, t), KMeans(k), config, () => spark)
     }
@@ -84,7 +84,7 @@ class KMeansSuite extends SparkSuite {
         topology,
         iterations = expected.get("rounds").asInt,
         initial = Some(readCsv(resources.resolve("initial.csv"))),
-        localSteps = Some(expected.get("local_steps").asInt),
+        mode = SyncMode.FedAvg(expected.get("local_steps").asInt),
         tolerance = 0
       )
       val state = expected.get("final_state").elements.asScala.map(_.asDouble).toSeq
@@ -102,7 +102,7 @@ class KMeansSuite extends SparkSuite {
     val input = csv(clusters.tail) // 599 rows for 3 drivers
     val initial = Some(Array(1.0, 1.0, 9.0, 9.0, 1e6, 1e6)) // one empty cluster
     val reference = run(input, 3, initial = initial)._1
-    val fedAvg = run(input, 3, initial = initial, localSteps = Some(1))._1
+    val fedAvg = run(input, 3, initial = initial, mode = SyncMode.FedAvg(1))._1
     assertEquals(fedAvg.iterations.size, reference.iterations.size)
     fedAvg.state.zip(reference.state).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
   }
@@ -116,7 +116,7 @@ class KMeansSuite extends SparkSuite {
       1,
       iterations = 2,
       initial = initial,
-      localSteps = Some(3),
+      mode = SyncMode.FedAvg(3),
       tolerance = 0
     )
     result.state.zip(reference).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
@@ -129,8 +129,31 @@ class KMeansSuite extends SparkSuite {
     // Rows go to the drivers in turn: driver 1 holds 0, 1 and 2, driver 2 holds 0, 101 and 103.
     val input = csv(Seq(0.0, 0.0, 1.0, 101.0, 2.0, 103.0).map(Seq(_)))
     val initial = Some(Array(0.0, 100.0))
-    val (result, _) = run(input, 2, k = 2, iterations = 1, initial = initial, localSteps = Some(3))
+    val (result, _) =
+      run(input, 2, k = 2, iterations = 1, initial = initial, mode = SyncMode.FedAvg(3))
     assertEquals(result.state.toSeq, Seq(0.75, 102.0))
+  }
+
+  test("the parameter server with bound 0 equals Allreduce") {
+    val input = csv(clusters.tail)
+    val initial = Some(Array(1.0, 1.0, 9.0, 9.0, 11.0, 11.0))
+    val reference = run(input, 3, initial = initial)._1
+    val (result, out) = run(input, 3, initial = initial, mode = SyncMode.ParameterServer(0))
+    assertEquals(result.state.toSeq, reference.state.toSeq)
+    assertEquals(result.iterations.size, reference.iterations.size)
+    assertEquals(result.hasConverged, reference.hasConverged)
+    val manifest = new ObjectMapper().readTree(out.resolve("run_manifest.json").toFile)
+    assertEquals(manifest.get("sync_mode").asText, "parameter-server")
+    assertEquals(manifest.at("/params/staleness_bound").asInt, 0)
+  }
+
+  test("the parameter server finds the same clusters when drivers do not wait") {
+    val input = csv(clusters)
+    val initial = Some(Array(1.0, 1.0, 9.0, 9.0, 21.0, 21.0))
+    val reference = run(input, 1, initial = initial)._1.state
+    val result = run(input, 3, initial = initial, mode = SyncMode.ParameterServer(3))._1
+    assert(result.hasConverged)
+    result.state.zip(reference).foreach { case (a, e) => assertEqualsDouble(a, e, 1e-9) }
   }
 
   test("the same seed gives the same centroids") {

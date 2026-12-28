@@ -61,6 +61,7 @@ class AllreduceSuite extends munit.FunSuite {
     val calls = Seq[Transport => Any](
       _.barrier(),
       _.receive(1, 0),
+      _.receiveAny(1),
       _.receiveBytes(0),
       _.sendReceive(Array(1.0), 0, 1, 0),
       _.allreduceSum(Array(1.0))
@@ -76,6 +77,19 @@ class AllreduceSuite extends munit.FunSuite {
       late.start()
       late.join(5000)
       assert(!late.isAlive, "the late rank is still waiting")
+    }
+  }
+
+  test("receiveAny returns every message with its sender") {
+    val received = InMemoryTransport
+      .run(4) { t =>
+        if (t.rank == 0) Seq.fill(6)(t.receiveAny(1)).map { case (from, v) => (from, v(0)) }
+        else { (1 to 2).foreach(i => t.send(Array(t.rank * 10.0 + i), 0)); Nil }
+      }
+      .head
+    // Messages of one rank stay in order.
+    (1 to 3).foreach { rank =>
+      assertEquals(received.filter(_._1 == rank).map(_._2), Seq(rank * 10.0 + 1, rank * 10.0 + 2))
     }
   }
 

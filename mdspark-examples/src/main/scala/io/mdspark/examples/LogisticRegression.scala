@@ -60,6 +60,10 @@ final case class LogisticRegression(
   override def objective(globalUpdate: Array[Double]): Double =
     globalUpdate(globalUpdate.length - 2) / globalUpdate.last
 
+  /** When the drivers' updates arrive one by one, the steps of a round add up to one learning rate.
+    */
+  override def partialStep(share: Double): Double = share
+
   /** Every weight counts with the driver's row count. */
   override def modelUpdate(
       model: Array[Double],
