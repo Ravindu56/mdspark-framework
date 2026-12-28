@@ -92,10 +92,10 @@ mdspark-framework/
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
-| mdspark-api | Job spec, WorkloadProfile, Prediction, ResourceSpec types; SPI traits; generated contract clients | — |
+| mdspark-api | Contracts, SPI traits | — |
 | mdspark-core | Coordinator, driver lifecycle, data partitioning by metadata, checkpoint/restore | api, sync, metrics |
 | mdspark-sync | Synchronous Allreduce, async parameter server, FedAvg; Open MPI, in-memory and gRPC transports | api |
-| mdspark-allocator | Turns predictions into per-driver CPU and memory; fallback to static sizing | api |
+| mdspark-allocator | Predictor client; turns predictions into per-driver CPU and memory; fallback to static sizing | — |
 | mdspark-metrics | Per-iteration timing, CPU/memory sampling, JSON Lines run records, `/metrics` endpoint | api |
 | mdspark-cli | Parses the job spec and launches the coordinator; replaces the prototype's many entry points (prototype #97) | core, allocator |
 | mdspark-examples | Reference workloads implementing `IterativeWorkload` / `BatchWorkload` | api |
@@ -145,13 +145,6 @@ trait Transport {
   def abort(code: Int): Unit
 }
 
-trait PredictorClient {
-  def predict(profile: WorkloadProfile): Either[PredictorError, Prediction]
-}
-
-trait Allocator {
-  def allocate(job: JobSpec, preds: Map[DriverId, Option[Prediction]]): Map[DriverId, ResourceSpec]
-}
 ```
 
 This lists the main methods; the code has the rest. State and updates are flat arrays, so every strategy and transport works for both K-Means centroids and logistic regression weights. [ADR 0002](../adr/0002-iterative-workload-interface.md) gives the reasons. A batch workload returns sums per key, which the coordinator adds; it uses no sync strategy.
@@ -159,7 +152,7 @@ This lists the main methods; the code has the rest. State and updates are flat a
 ### 4.2 Driver lifecycle
 
 1. **Rendezvous.** The coordinator starts and the drivers register. Every driver gets a rank, the world size and its partition metadata.
-2. **Allocation.** Before launch, the coordinator asks the predictor once per driver, applies the allocator and starts each driver with its ResourceSpec.
+2. **Allocation.** Before launch, `allocate` asks the predictor, applies the allocator and prints the limits of each driver. The deployment then creates the driver containers with these limits. All drivers get the same, because their partitions are equal in size ([ADR 0006](../adr/0006-allocation-before-launch.md)).
 3. **Load.** Each driver creates its own SparkSession and reads its partition from shared storage. Load time is recorded separately from processing time.
 4. **Iterate.** Each iteration runs `localUpdate`, then `sync`, then the coordinator's step and stop decision. Every phase is timed.
 5. **Checkpoint.** Every k iterations, global state is written to shared storage, so a restarted driver resumes from the latest checkpoint.

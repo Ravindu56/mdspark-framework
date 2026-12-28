@@ -8,7 +8,7 @@ import java.time.temporal.ChronoUnit
 
 import scala.jdk.CollectionConverters._
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
 import com.fasterxml.jackson.databind.node.ObjectNode
 
 /** One iteration on one driver. `change` is None if there was nothing to compare with. */
@@ -50,6 +50,14 @@ final case class Versions(
     mpi: String
 )
 
+/** Where the drivers' limits came from. `prediction` is the predictor's answer, unchanged. */
+final case class AllocationSource(
+    mode: String = "static",
+    source: String = "static",
+    reason: Option[String] = None,
+    prediction: Option[JsonNode] = None
+)
+
 final case class Dataset(bytes: Long, md5: String, rows: Long)
 
 /** What is known before the run starts. */
@@ -63,7 +71,8 @@ final case class RunPlan(
     strategy: String,
     topology: Option[String],
     localSteps: Option[Int] = None,
-    stalenessBound: Option[Int] = None
+    stalenessBound: Option[Int] = None,
+    allocation: AllocationSource = AllocationSource()
 )
 
 /** What the coordinator knows after a successful run. */
@@ -219,10 +228,10 @@ object RunRecord {
           "local_steps" -> plan.localSteps
         ),
         "allocation" -> obj(
-          "mode" -> "static",
-          "source" -> "static",
-          "reason" -> None,
-          "prediction" -> None
+          "mode" -> plan.allocation.mode,
+          "source" -> plan.allocation.source,
+          "reason" -> plan.allocation.reason,
+          "prediction" -> plan.allocation.prediction
         )
       ) ++ rest: _*
     )

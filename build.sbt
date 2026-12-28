@@ -18,7 +18,7 @@ lazy val common = Seq(
 )
 
 lazy val root = (project in file("."))
-  .aggregate(api, metrics, sync, core, examples, cli)
+  .aggregate(api, metrics, sync, core, allocator, examples, cli)
   .settings(name := "mdspark", publish / skip := true)
 
 lazy val api = (project in file("mdspark-api")).settings(common, name := "mdspark-api")
@@ -32,6 +32,9 @@ val jackson = "com.fasterxml.jackson.core" % "jackson-databind" % "2.21.2"
 lazy val metrics = (project in file("mdspark-metrics"))
   .settings(common, name := "mdspark-metrics", libraryDependencies += jackson)
 
+lazy val allocator = (project in file("mdspark-allocator"))
+  .settings(common, name := "mdspark-allocator", libraryDependencies += jackson)
+
 lazy val core = (project in file("mdspark-core"))
   .dependsOn(api, metrics, sync % Test)
   .settings(common, name := "mdspark-core", libraryDependencies += sparkCore)
@@ -43,7 +46,7 @@ lazy val examples = (project in file("mdspark-examples"))
 val stage = taskKey[File]("Copies the runtime classpath to target/stage/lib for bin/mdspark-rank")
 
 lazy val cli = (project in file("mdspark-cli"))
-  .dependsOn(core, sync, examples)
+  .dependsOn(core, sync, allocator, examples)
   .settings(
     common,
     name := "mdspark-cli",

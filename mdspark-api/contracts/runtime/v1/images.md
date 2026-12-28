@@ -15,7 +15,10 @@ version and the same paths on every rank.
   `org.opencontainers.image.revision` holds the commit.
 - Ranks run as user `mdspark` (UID 1000), not as root. The NFS export must let that UID write.
 - The framework is in `/opt/mdspark`. The entry point takes `driver`, or
-  `coordinator` with the arguments of `mdspark-rank`.
+  `coordinator` or `allocate` with the arguments of `mdspark-rank`.
+- `allocate` runs alone, before the drivers exist, and needs only `/data/input` and the predictor.
+  It prints one JSON object with `cpu`, `memory_mib` and `heap_mib` for each driver. The deployment
+  creates the drivers with these values, and gives the same object to the run (`--allocation FILE`).
 
 ## Ports
 
@@ -66,7 +69,7 @@ These variables belong to one container and are not passed on:
 - The deployment sets CPU and memory limits on every driver container. In containers,
   `SPARK_DRIVER_MEMORY` and `SLOTS_OVERRIDE` must be set, because the defaults look at the host.
 - The memory limit covers the whole container: JVM heap, JVM overhead and MPI. The heap must
-  therefore be smaller than the limit. The share is set after the first measurements in containers.
+  therefore be smaller than the limit. `allocate` leaves 512 MiB; drivers used about 350 MiB.
 - Swap must be off for drivers (`memswap_limit` equal to the memory limit). Otherwise a driver that
   exceeds its limit becomes slow instead of failing.
 - Below 2 CPUs or about 1.8 GB, the JVM chooses the serial garbage collector instead of G1. Runs on
@@ -79,7 +82,8 @@ These variables belong to one container and are not passed on:
 | --- | --- |
 | 0 | The job succeeded |
 | 2 | Invalid arguments or job specification; nothing was started |
+| 3 | `allocate` only: the drivers do not fit on their nodes |
 | other | The job failed; all ranks were stopped |
 
-These are the exit codes of the coordinator container. Do not use the exit code of a bare `mpirun`:
+These are the exit codes of the container. Do not use the exit code of a bare `mpirun`:
 version 5.0.7 can return 0 after it has lost a driver. The entry point checks for this.

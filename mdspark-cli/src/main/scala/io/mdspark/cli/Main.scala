@@ -11,7 +11,7 @@ import org.apache.spark.{SparkConf, SparkContext}
 
 import io.mdspark.core._
 import io.mdspark.examples.{KMeans, LogisticRegression, WordCount}
-import io.mdspark.metrics.{Cgroup, Experiment, Limits, RunPlan, RunRecord, Versions}
+import io.mdspark.metrics._
 import io.mdspark.sync.{Allreduce, AllreduceBench, MpiTransport}
 
 /** Entry point of every rank. Start it through `bin/mdspark-rank` under `mpirun`. */
@@ -19,6 +19,8 @@ object Main {
   val Usage: String =
     """Usage: mpirun -np <1 + drivers> bin/mdspark-rank run --workload NAME --input FILE [options]
       |       mpirun -np <ranks> bin/mdspark-rank bench [--values N] [--rounds N]
+      |
+      |       bin/mdspark-rank allocate --workload NAME --input FILE --drivers N --cores N [options]
       |
       |bench checks and times every Allreduce topology (default: 1000000 values, 20 rounds).
       |
@@ -32,6 +34,7 @@ object Main {
       |  --experiment ID     experiment that the run record names
       |  --repetition N      repetition in the experiment (default 0)
       |  --pilot BOOL        a pilot is not a sample (default false)
+      |  --allocation FILE   output of `allocate`, for the run record; readable by rank 0
       |
       |kmeans and logreg:
       |  --max-iter N        iteration limit (default: kmeans 20, logreg 30)
@@ -55,6 +58,17 @@ object Main {
       |  --lr X              initial learning rate (default 0.01)
       |  --reg X             L2 regularisation (default 0.01)
       |  --intercept BOOL    fit an intercept (default true)
+      |
+      |allocate runs without mpirun, before the drivers exist. It prints the limits of each driver as
+      |JSON, and ends with 3 if the drivers do not fit on their nodes. It takes the options of the
+      |run, and:
+      |  --drivers N         drivers of the job
+      |  --mode NAME         predicted (default) or static
+      |  --predictor URL     predictor service; needed for predicted
+      |  --fallback-cpu X, --fallback-memory-mib N
+      |                      limits in static mode, and when there is no usable prediction
+      |  --node-cpus X, --node-memory-mib N, --drivers-per-node N
+      |                      room for drivers on the smallest node, and the most drivers on one
       |""".stripMargin
 
   sealed trait Job
@@ -64,7 +78,12 @@ object Main {
 
   final case class Bench(values: Int, rounds: Int) extends Job
 
-  final case class Options(job: Job, cores: Option[Int], experiment: Option[Experiment] = None)
+  final case class Options(
+      job: Job,
+      cores: Option[Int],
+      experiment: Option[Experiment] = None,
+      allocation: Option[Path] = None
+  )
 
   private val Common = Set(
     "workload",
@@ -74,7 +93,8 @@ object Main {
     "shared",
     "experiment",
     "repetition",
-    "pilot"
+    "pilot",
+    "allocation"
   )
   private val Training =
     Set("max-iter", "tol", "topology", "sync", "local-steps", "staleness-bound")
@@ -170,7 +190,7 @@ object Main {
       )
         throw new IllegalArgumentException("--repetition and --pilot need --experiment")
       val experiment = flags.get("experiment").map(Experiment(_, repetition, pilot))
-      Right(Options(job, cores, experiment))
+      Right(Options(job, cores, experiment, flags.get("allocation").map(Paths.get(_))))
     } catch { case e: IllegalArgumentException => Left(e.getMessage) }
   }
 
@@ -235,7 +255,12 @@ object Main {
 
   private def env(name: String): Option[String] = sys.env.get(name).filter(_.nonEmpty)
 
-  private def plan(job: Job, experiment: Option[Experiment], mpi: String): RunPlan = {
+  private def plan(
+      job: Job,
+      experiment: Option[Experiment],
+      allocation: AllocationSource,
+      mpi: String
+  ): RunPlan = {
     def uri(input: Path): String = input.toAbsolutePath.normalize.toUri.toString
     val (workload, params, input, mode, topology) = job match {
       case Iterative(w, c, t) =>
@@ -269,7 +294,8 @@ object Main {
         }
       ),
       mode.collect { case SyncMode.FedAvg(steps) => steps },
-      mode.collect { case SyncMode.ParameterServer(bound) => bound }
+      mode.collect { case SyncMode.ParameterServer(bound) => bound },
+      allocation
     )
   }
 
@@ -278,7 +304,15 @@ object Main {
     val report = new RunReport(
       transport,
       output,
-      plan(options.job, options.experiment, transport.library),
+      plan(
+        options.job,
+        options.experiment,
+        // Only the coordinator writes the record, and the drivers may not see the file.
+        options.allocation
+          .filter(_ => transport.rank == 0)
+          .fold(AllocationSource())(AllocateCommand.readSource),
+        transport.library
+      ),
       ManagementFactory.getRuntimeMXBean.getStartTime,
       env("MDSPARK_PENDING_RECORD").map(Paths.get(_))
     )
@@ -324,6 +358,7 @@ object Main {
   def main(args: Array[String]): Unit = args match {
     // For docker/entrypoint.sh, after rank 0 was killed.
     case Array("record-failure", pending) => RunRecord.recordPending(Paths.get(pending))
+    case Array("allocate", _*)            => sys.exit(AllocateCommand.run(args.toSeq.tail))
     case _                                => runRank(args)
   }
 
