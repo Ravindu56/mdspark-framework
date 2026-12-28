@@ -1,0 +1,48 @@
+# Cross-repository contracts
+
+Every interface between the MDSpark repositories is defined here (spec §3). The predictor and
+deploy repositories keep a pinned copy and test against it.
+
+**Status: drafts of v1.** Development may use a draft after one team member has reviewed it. A draft
+becomes v1 when both have. Until then it may change without a new version.
+First review: done on 28 December 2026. Second review: open.
+
+| Contract | File | Used by the framework today |
+| --- | --- | --- |
+| C1 Predictor API | `predictor/v1/openapi.yaml` | No |
+| C2 Job specification | `job/v1/job.schema.json` | No; the CLI takes options |
+| C3 Run record | `metrics/v1/run-record.schema.json` | No; it writes `run_manifest.json` and CSV files |
+| C4 Runtime metrics | `metrics/v1/prometheus.md` | No |
+| C5 Container interface | `runtime/v1/images.md` | Environment variables and exit codes only |
+
+C6, the wire protocol for gRPC, is not written. It is needed only if the gRPC fallback replaces MPI.
+
+## Rules
+
+- After the review, a change that breaks a producer or a consumer gets a new folder (`v2`). Adding
+  an optional field does not break anything.
+- Readers of C1 answers and C3 records ignore fields they do not know. A job specification with an
+  unknown field is refused.
+- `examples/valid` and `examples/invalid` show what each schema accepts and refuses. The numbers in
+  them are made up. `bin/check-contracts.py` checks them, and CI runs it.
+
+## Points for the second review
+
+These differ from the sketches in the base specification, or were left open there.
+
+1. **C1 `status` instead of `out_of_range: true/false`.** A workload without training data, such as
+   WordCount, needs a third answer: `unsupported`, without numbers.
+2. **C1 asks for `cores_per_driver`, and optionally `driver_heap_mib`.** The prototype's predictor
+   needs the cores, and its results do not carry over to other heap sizes.
+3. **MiB everywhere.** The sketches say `memory_mb` and `memoryMb`, which can be read as 10^6 or
+   2^20 bytes.
+4. **C2 names a workload (`kmeans`) instead of a class.** A class name would let a job file load any
+   class in the image, and would tie job files to package names.
+5. **C2 has `format` (`csv` or `text`) and no `partitioning`.** The framework deals out lines in
+   turn. It does not read Parquet or split by file.
+6. **C2 accepts settings that the framework does not have yet:** `parameter-server`, `fedavg`,
+   `none`, checkpoints, `s3a://` and predicted allocation. It must refuse them with a clear message
+   until they exist.
+7. **C3 `sync_ms` leaves out the barrier wait,** as the formula in spec §8 needs. The CSV files of
+   today include the wait in `sync_time_s`.
+8. **C5 uses one build for the coordinator and driver images.**

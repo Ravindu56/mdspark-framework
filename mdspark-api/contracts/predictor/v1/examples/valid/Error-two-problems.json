@@ -1,0 +1,6 @@
+{
+  "errors": [
+    "rows: missing",
+    "k: required for kmeans"
+  ]
+}

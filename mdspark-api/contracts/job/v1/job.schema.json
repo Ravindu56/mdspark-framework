@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ravindu56/mdspark-framework/contracts/job/v1/job.schema.json",
+  "title": "MDSpark job specification (C2)",
+  "description": "Unknown fields are errors, so that a misspelt setting cannot be ignored. The file uses only keywords from which a Kubernetes CRD can be generated: no $ref and no conditions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "type": "string", "enum": ["mdspark.io/v1"] },
+    "kind": { "type": "string", "enum": ["MultiDriverJob"] },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "description": "Used in container and DNS names."
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workload", "data", "drivers", "allocation"],
+      "properties": {
+        "workload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A workload known to the framework: kmeans, logreg or wordcount."
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": { "type": ["number", "string", "boolean"] },
+              "description": "Settings of the workload, checked by the framework. kmeans: k, maxIter, tol, seed. logreg: learningRate, regularisation, intercept, maxIter, tol. wordcount: none."
+            }
+          }
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["uri", "format"],
+          "properties": {
+            "uri": { "type": "string", "pattern": "^(file:///|s3a://)[^\\s]+$" },
+            "format": { "type": "string", "enum": ["csv", "text"] }
+          }
+        },
+        "drivers": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Drivers, without the coordinator. A job has drivers + 1 MPI ranks."
+        },
+        "sync": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Ignored by batch workloads.",
+          "properties": {
+            "strategy": {
+              "type": "string",
+              "enum": ["allreduce", "parameter-server", "fedavg", "none"],
+              "default": "allreduce",
+              "description": "none trains independent drivers, which is baseline B2."
+            },
+            "topology": {
+              "type": "string",
+              "enum": ["star", "ring", "tree", "native"],
+              "default": "star",
+              "description": "For allreduce."
+            },
+            "stalenessBound": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "For parameter-server."
+            },
+            "localSteps": { "type": "integer", "minimum": 1, "description": "For fedavg." },
+            "checkpointEvery": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "description": "Iterations between checkpoints. 0 switches them off."
+            }
+          }
+        },
+        "allocation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "fallback"],
+          "properties": {
+            "mode": { "type": "string", "enum": ["static", "predicted"] },
+            "fallback": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cpu", "memoryMib"],
+              "description": "Limits per driver container in static mode, and in predicted mode when there is no usable prediction.",
+              "properties": {
+                "cpu": { "type": "number", "exclusiveMinimum": 0 },
+                "memoryMib": { "type": "integer", "minimum": 512 }
+              }
+            }
+          }
+        },
+        "experiment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "repeat": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "Measured runs, without the pilot."
+            },
+            "pilot": {
+              "type": "boolean",
+              "default": false,
+              "description": "Run once more before the measured runs. A pilot is not a sample."
+            }
+          }
+        }
+      }
+    }
+  }
+}

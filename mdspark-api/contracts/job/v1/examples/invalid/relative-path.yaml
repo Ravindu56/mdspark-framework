@@ -1,0 +1,10 @@
+apiVersion: mdspark.io/v1
+kind: MultiDriverJob
+metadata: { name: kmeans-1g-4d }
+spec:
+  workload: { name: kmeans, params: { k: 8, maxIter: 30, tol: 1.0e-4, seed: 42 } }
+  data: { uri: "data/input/kmeans-1g.csv", format: csv }
+  drivers: 4
+  sync: { strategy: allreduce, topology: star, checkpointEvery: 5 }
+  allocation: { mode: predicted, fallback: { cpu: 2, memoryMib: 2048 } }
+  experiment: { id: E2-kmeans-scaling, repeat: 3, pilot: true }

@@ -1,0 +1,26 @@
+{
+  "profiles": [
+    {
+      "algorithm": "kmeans",
+      "dataset_bytes": 1073741824,
+      "rows": 12000000,
+      "features": 20,
+      "iterations": 30,
+      "k": 8,
+      "drivers": 4,
+      "cores_per_driver": 2,
+      "sync_strategy": "allreduce"
+    },
+    {
+      "algorithm": "kmeans",
+      "dataset_bytes": 1073741824,
+      "rows": 12000000,
+      "features": 20,
+      "iterations": 30,
+      "k": 8,
+      "drivers": 4,
+      "cores_per_driver": 2,
+      "sync_strategy": "allreduce"
+    }
+  ]
+}

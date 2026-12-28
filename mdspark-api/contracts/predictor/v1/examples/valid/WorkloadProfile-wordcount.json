@@ -1,0 +1,10 @@
+{
+  "algorithm": "wordcount",
+  "dataset_bytes": 104857600,
+  "rows": 900000,
+  "features": 0,
+  "iterations": 1,
+  "drivers": 2,
+  "cores_per_driver": 2,
+  "sync_strategy": "none"
+}

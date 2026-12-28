@@ -1,0 +1,21 @@
+{
+  "model_version": "gbm-q-2026.12.1",
+  "card": {
+    "family": "quantile-gbm",
+    "training_runs": 120,
+    "training_data_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "trained_at": "2026-12-28T06:00:00Z",
+    "feature_ranges": {
+      "drivers": [
+        1,
+        3
+      ]
+    },
+    "coverage": {
+      "kmeans": {
+        "cpu_cores": 0.92,
+        "memory_mib": 0.95
+      }
+    }
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "run_id": "20261228T063000-1a2b3c4d",
+  "written_at": "2026-12-28T06:30:12Z",
+  "outcome": "failed",
+  "error": "rank 2 ran out of memory",
+  "versions": {
+    "framework": "0.1.0",
+    "framework_commit": "e9c1161",
+    "predictor": null,
+    "deploy": "0.1.0",
+    "spark": "4.2.0",
+    "java": "25.0.5",
+    "mpi": "Open MPI 5.0.8"
+  },
+  "experiment": {
+    "id": "E2-kmeans-scaling",
+    "repetition": 1,
+    "pilot": false
+  },
+  "workload": {
+    "name": "kmeans",
+    "params": {
+      "k": 3,
+      "maxIter": 2,
+      "tol": 0.0001,
+      "seed": 42
+    }
+  },
+  "dataset": {
+    "uri": "file:///data/input/kmeans.csv",
+    "bytes": 21000,
+    "md5": "00000000000000000000000000000000",
+    "rows": 1000,
+    "rows_used": null,
+    "features": 3
+  },
+  "sync": {
+    "strategy": "allreduce",
+    "topology": "star"
+  },
+  "allocation": {
+    "mode": "predicted",
+    "source": "fallback",
+    "reason": "out_of_range",
+    "prediction": {
+      "model_version": "gbm-q-2026.12.1",
+      "status": "out_of_range",
+      "reasons": [
+        "drivers: 4 is above the trained maximum of 3"
+      ],
+      "cpu_cores": {
+        "p50": 1.6,
+        "upper": 2.4,
+        "quantile": 0.9
+      },
+      "memory_mib": {
+        "p50": 1800,
+        "upper": 2600,
+        "quantile": 0.9
+      },
+      "out_of_range_features": [
+        "drivers"
+      ]
+    }
+  },
+  "timing": {
+    "startup_ms": 2100,
+    "load_ms": null,
+    "processing_ms": null,
+    "total_ms": 2900
+  },
+  "result": {
+    "converged": null,
+    "iterations": 0,
+    "objective": null
+  },
+  "drivers": [
+    {
+      "rank": 1,
+      "host": "node-1",
+      "rows": 500,
+      "cores": 2,
+      "heap_mib": 1024,
+      "requested": {
+        "cpu": 2,
+        "memory_mib": 2048
+      },
+      "enforced": {
+        "cpu": null,
+        "memory_mib": null
+      },
+      "usage": null
+    },
+    {
+      "rank": 2,
+      "host": "node-2",
+      "rows": 500,
+      "cores": 2,
+      "heap_mib": 1024,
+      "requested": {
+        "cpu": 2,
+        "memory_mib": 2048
+      },
+      "enforced": {
+        "cpu": 2,
+        "memory_mib": 2048
+      },
+      "usage": {
+        "samples": 12,
+        "cpu_cores_mean": 1.1,
+        "cpu_cores_p95": 1.8,
+        "memory_mib_p95": 1400,
+        "memory_mib_peak": 1500,
+        "heap_mib_peak": 700,
+        "cpu_throttled_ms": 40,
+        "oom_kills": 1
+      }
+    }
+  ],
+  "iterations": []
+}

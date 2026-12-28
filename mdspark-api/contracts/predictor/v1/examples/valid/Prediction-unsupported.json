@@ -1,0 +1,7 @@
+{
+  "model_version": "gbm-q-2026.12.1",
+  "status": "unsupported",
+  "reasons": [
+    "no training data for wordcount"
+  ]
+}

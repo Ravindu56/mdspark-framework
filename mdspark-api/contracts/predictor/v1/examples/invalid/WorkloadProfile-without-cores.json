@@ -1,0 +1,10 @@
+{
+  "algorithm": "kmeans",
+  "dataset_bytes": 1073741824,
+  "rows": 12000000,
+  "features": 20,
+  "iterations": 30,
+  "k": 8,
+  "drivers": 4,
+  "sync_strategy": "allreduce"
+}
