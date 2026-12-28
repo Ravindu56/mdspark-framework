@@ -20,6 +20,7 @@ final case class KMeans(k: Int) extends IterativeWorkload {
   override def name: String = "kmeans"
   override def parameters: Seq[(String, Any)] = Seq("k" -> k)
   override def updateLength(stateLength: Int): Int = stateLength + k + 1
+  override def features(stateLength: Int): Int = stateLength / k
   override def load(spark: SparkContext, partition: Path): DriverData =
     KMeansData.load(spark, partition, k)
 

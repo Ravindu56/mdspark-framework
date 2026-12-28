@@ -52,6 +52,7 @@ private[sync] object MpiLibrary {
   val ThreadFunneled = 1
 
   private val initThread = function("MPI_Init_thread", ADDRESS, ADDRESS, JAVA_INT, ADDRESS)
+  private val libraryVersion = function("MPI_Get_library_version", ADDRESS, ADDRESS)
   private val commRank = function("MPI_Comm_rank", ADDRESS, ADDRESS)
   private val commSize = function("MPI_Comm_size", ADDRESS, ADDRESS)
   private val allreduceFn =
@@ -90,6 +91,17 @@ private[sync] object MpiLibrary {
     }
     if (provided < ThreadFunneled)
       throw new IllegalStateException(s"MPI thread support $provided is too low for a JVM")
+  }
+
+  /** For example `Open MPI v5.0.7`. The library adds build details after a comma. */
+  def version(): String = {
+    val arena = Arena.ofConfined()
+    try {
+      val text = arena.allocate(256L) // MPI_MAX_LIBRARY_VERSION_STRING in Open MPI
+      val length = arena.allocate(JAVA_INT)
+      check("MPI_Get_library_version", libraryVersion.invoke(text, length))
+      text.getString(0L).takeWhile(_ != ',')
+    } finally arena.close()
   }
 
   def rank(): Int = readInt(out => check("MPI_Comm_rank", commRank.invoke(World, out)))

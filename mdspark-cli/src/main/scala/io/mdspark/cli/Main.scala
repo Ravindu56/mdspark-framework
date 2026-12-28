@@ -1,6 +1,9 @@
 package io.mdspark.cli
 
+import java.lang.management.ManagementFactory
+import java.net.InetAddress
 import java.nio.file.{Files, Path, Paths}
+import java.util.Locale
 
 import scala.jdk.CollectionConverters._
 
@@ -8,19 +11,27 @@ import org.apache.spark.{SparkConf, SparkContext}
 
 import io.mdspark.core._
 import io.mdspark.examples.{KMeans, LogisticRegression, WordCount}
-import io.mdspark.sync.{Allreduce, MpiTransport}
+import io.mdspark.metrics.{Cgroup, Experiment, Limits, RunPlan, RunRecord, Versions}
+import io.mdspark.sync.{Allreduce, AllreduceBench, MpiTransport}
 
 /** Entry point of every rank. Start it through `bin/mdspark-rank` under `mpirun`. */
 object Main {
   val Usage: String =
     """Usage: mpirun -np <1 + drivers> bin/mdspark-rank run --workload NAME --input FILE [options]
+      |       mpirun -np <ranks> bin/mdspark-rank bench [--values N] [--rounds N]
       |
+      |bench checks and times every Allreduce topology (default: 1000000 values, 20 rounds).
+      |
+      |run:
       |  --workload NAME     kmeans, logreg or wordcount
       |  --input FILE        dataset, readable by rank 0: CSV, or text for wordcount;
       |                      for logreg the last column is the 0/1 label
       |  --cores N           Spark cores per driver
       |  --output DIR        result folder (default ./results)
       |  --shared DIR        storage visible to all ranks (default $MPJ_SHARED_STORAGE or ./shared_storage)
+      |  --experiment ID     experiment that the run record names
+      |  --repetition N      repetition in the experiment (default 0)
+      |  --pilot BOOL        a pilot is not a sample (default false)
       |
       |kmeans and logreg:
       |  --max-iter N        iteration limit (default: kmeans 20, logreg 30)
@@ -43,9 +54,20 @@ object Main {
       extends Job
   final case class Batch(workload: BatchWorkload, config: BatchConfig) extends Job
 
-  final case class Options(job: Job, cores: Option[Int])
+  final case class Bench(values: Int, rounds: Int) extends Job
 
-  private val Common = Set("workload", "input", "cores", "output", "shared")
+  final case class Options(job: Job, cores: Option[Int], experiment: Option[Experiment] = None)
+
+  private val Common = Set(
+    "workload",
+    "input",
+    "cores",
+    "output",
+    "shared",
+    "experiment",
+    "repetition",
+    "pilot"
+  )
   private val Training = Set("max-iter", "tol", "topology")
   private val Specific = Map(
     "kmeans" -> (Training ++ Set("k", "seed", "initial")),
@@ -57,8 +79,8 @@ object Main {
     def number[A](name: String, text: String, convert: String => Option[A]): A =
       convert(text).getOrElse(throw new IllegalArgumentException(s"--$name: '$text' is not valid"))
     try {
-      if (args.headOption != Some("run"))
-        throw new IllegalArgumentException("expected the command 'run'")
+      if (!args.headOption.exists(Set("run", "bench")))
+        throw new IllegalArgumentException("expected the command 'run' or 'bench'")
       val flags = args.tail
         .grouped(2)
         .map {
@@ -67,6 +89,14 @@ object Main {
             throw new IllegalArgumentException(s"incomplete option '${other.head}'")
         }
         .toMap
+      if (args.head == "bench") {
+        flags.keys.find(flag => flag != "values" && flag != "rounds").foreach { flag =>
+          throw new IllegalArgumentException(s"unknown option '--$flag' for bench")
+        }
+        def count(name: String, default: String): Int =
+          number(name, flags.getOrElse(name, default), _.toIntOption.filter(_ > 0))
+        return Right(Options(Bench(count("values", "1000000"), count("rounds", "20")), None))
+      }
       val k = number("k", flags.getOrElse("k", "5"), _.toIntOption.filter(_ > 0))
       def decimal(name: String, default: String): Double =
         number(name, flags.getOrElse(name, default), _.toDoubleOption.filter(_ >= 0))
@@ -121,7 +151,15 @@ object Main {
         case _ => Batch(WordCount, BatchConfig(input, shared, output))
       }
       val cores = flags.get("cores").map(text => number("cores", text, _.toIntOption.filter(_ > 0)))
-      Right(Options(job, cores))
+      val repetition =
+        number("repetition", flags.getOrElse("repetition", "0"), _.toIntOption.filter(_ >= 0))
+      val pilot = number("pilot", flags.getOrElse("pilot", "false"), _.toBooleanOption)
+      if (
+        !flags.contains("experiment") && (flags.contains("repetition") || flags.contains("pilot"))
+      )
+        throw new IllegalArgumentException("--repetition and --pilot need --experiment")
+      val experiment = flags.get("experiment").map(Experiment(_, repetition, pilot))
+      Right(Options(job, cores, experiment))
     } catch { case e: IllegalArgumentException => Left(e.getMessage) }
   }
 
@@ -137,19 +175,24 @@ object Main {
     rows.toArray.flatten
   }
 
-  private def sparkContext(rank: Int, drivers: Int, cores: Option[Int]): SparkContext = {
+  private def coreBudget(rank: Int, drivers: Int, cores: Option[Int]): CoreBudget = {
     val visible = Runtime.getRuntime.availableProcessors()
     val budget = CoreBudget.resolve(sys.env, cores, visible, drivers)
-    val heap = Runtime.getRuntime.maxMemory() >> 20
-    println(s"[rank $rank] cores=${budget.cores} (${budget.source}) heap=${heap}m")
+    println(s"[rank $rank] cores=${budget.cores} (${budget.source}) heap=${heapMib}m")
     if (visible < budget.cores)
       println(
         s"[rank $rank] WARNING: only $visible CPU(s) are visible, below the budget of ${budget.cores}. " +
           "Pass --bind-to none to mpirun."
       )
+    budget
+  }
+
+  private def heapMib: Long = Runtime.getRuntime.maxMemory() >> 20
+
+  private def sparkContext(rank: Int, cores: Int): SparkContext = {
     val context = new SparkContext(
       new SparkConf()
-        .setMaster(s"local[${budget.cores}]")
+        .setMaster(s"local[$cores]")
         .setAppName(s"mdspark-driver-$rank")
         .set("spark.ui.enabled", "false")
     )
@@ -157,7 +200,94 @@ object Main {
     context
   }
 
-  def main(args: Array[String]): Unit = {
+  private def env(name: String): Option[String] = sys.env.get(name).filter(_.nonEmpty)
+
+  private def plan(job: Job, experiment: Option[Experiment], mpi: String): RunPlan = {
+    def uri(input: Path): String = input.toAbsolutePath.normalize.toUri.toString
+    val (workload, params, input, strategy, topology) = job match {
+      case Iterative(w, c, t) =>
+        val limits =
+          Seq("maxIter" -> c.maxIterations, "tol" -> c.tolerance, "seed" -> c.seed)
+        (w.name, w.parameters ++ limits, c.input, "allreduce", Some(t))
+      case Batch(w, c) => (w.name, w.parameters, c.input, "none", None)
+      case _: Bench    => throw new IllegalArgumentException("a benchmark has no run record")
+    }
+    val versions = Versions(
+      framework = Option(getClass.getPackage.getImplementationVersion).getOrElse("unknown"),
+      commit = env("MDSPARK_GIT_COMMIT").getOrElse("unknown"),
+      predictor = env("MDSPARK_PREDICTOR_VERSION"),
+      deploy = env("MDSPARK_DEPLOY_VERSION"),
+      spark = org.apache.spark.SPARK_VERSION,
+      java = Runtime.version().toString,
+      mpi
+    )
+    RunPlan(
+      RunReport.newRunId(),
+      versions,
+      experiment,
+      workload,
+      params,
+      uri(input),
+      strategy,
+      topology
+    )
+  }
+
+  /** Runs the job on this rank and writes its run record. */
+  private def runJob(options: Options, transport: MpiTransport, output: Path): String = {
+    val report = new RunReport(
+      transport,
+      output,
+      plan(options.job, options.experiment, transport.library),
+      ManagementFactory.getRuntimeMXBean.getStartTime,
+      env("MDSPARK_PENDING_RECORD").map(Paths.get(_))
+    )
+    try {
+      val drivers = transport.size - 1
+      // Outside a container, the same files would describe the whole machine.
+      val cgroup =
+        if (env("MDSPARK_IN_CONTAINER").contains("1")) Cgroup.ofContainer() else None
+      lazy val budget = coreBudget(transport.rank, drivers, options.cores)
+      if (transport.rank > 0) report.startSampling(cgroup)
+      def setup = RankSetup(
+        env("MDSPARK_NODE").getOrElse(InetAddress.getLocalHost.getHostName),
+        budget.cores,
+        heapMib,
+        Limits(
+          env("MDSPARK_REQUESTED_CPU").map(_.toDouble),
+          env("MDSPARK_REQUESTED_MEMORY_MIB").map(_.toLong)
+        ),
+        cgroup
+      )
+      val spark = () => sparkContext(transport.rank, budget.cores)
+      options.job match {
+        case Iterative(workload, config, topology) =>
+          val sync = Allreduce(topology, transport)
+          val r = IterativeJob.run(transport, sync, workload, config, spark)
+          report.succeed(r, setup)
+          s"rows=${r.totalRows} iterations=${r.iterations.size} converged=${r.hasConverged} " +
+            s"objective=${r.objective} time=${"%.2f".format(r.totalTime)}s"
+        case Batch(workload, config) =>
+          val r = BatchJob.run(transport, workload, config, spark)
+          report.succeed(r, setup)
+          s"keys=${r.sums.size} total=${r.sums.valuesIterator.sum} " +
+            s"time=${"%.2f".format(r.totalTime)}s"
+        case _: Bench => throw new IllegalArgumentException("not a job")
+      }
+    } catch {
+      case e: Throwable =>
+        report.fail(e.toString)
+        throw e
+    }
+  }
+
+  def main(args: Array[String]): Unit = args match {
+    // For docker/entrypoint.sh, after rank 0 was killed.
+    case Array("record-failure", pending) => RunRecord.recordPending(Paths.get(pending))
+    case _                                => runRank(args)
+  }
+
+  private def runRank(args: Array[String]): Unit = {
     val options = parse(args.toSeq, sys.env) match {
       case Right(value)  => value
       case Left(message) =>
@@ -167,20 +297,23 @@ object Main {
     }
     val transport = new MpiTransport
     try {
-      val spark = () => sparkContext(transport.rank, transport.size - 1, options.cores)
       val summary = options.job match {
-        case Iterative(workload, config, topology) =>
-          val sync = Allreduce(topology, transport)
-          val r = IterativeJob.run(transport, sync, workload, config, spark)
-          s"rows=${r.rowsUsed} iterations=${r.iterations.size} converged=${r.converged} " +
-            s"objective=${r.finalObjective} time=${"%.2f".format(r.totalTime)}s"
-        case Batch(workload, config) =>
-          val r = BatchJob.run(transport, workload, config, spark)
-          s"keys=${r.sums.size} total=${r.sums.valuesIterator.sum} " +
-            s"time=${"%.2f".format(r.totalTime)}s"
+        case Bench(values, rounds) =>
+          AllreduceBench
+            .run(transport, values, rounds)
+            .map(r =>
+              "%-7s ranks=%d values=%d median=%.3fms sum=exact"
+                .formatLocal(Locale.ROOT, r.topology, transport.size, r.values, r.medianMs)
+            )
+            .mkString("\n")
+        case job: Iterative => runJob(options, transport, job.config.output)
+        case job: Batch     => runJob(options, transport, job.config.output)
       }
       if (transport.rank == 0) println(summary)
       transport.close()
+      // The launcher does not trust the exit code of mpirun alone (docker/entrypoint.sh).
+      if (transport.rank == 0)
+        env("MDSPARK_SUCCESS_FILE").foreach(file => Files.writeString(Paths.get(file), ""))
     } catch {
       case e: Throwable =>
         Console.err.println(s"[rank ${transport.rank}] failed; aborting the job")
