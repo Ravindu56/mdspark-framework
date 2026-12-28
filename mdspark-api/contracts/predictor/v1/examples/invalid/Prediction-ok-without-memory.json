@@ -1,0 +1,10 @@
+{
+  "model_version": "gbm-q-2026.12.1",
+  "status": "ok",
+  "reasons": [],
+  "cpu_cores": {
+    "p50": 1.6,
+    "upper": 2.4,
+    "quantile": 0.9
+  }
+}

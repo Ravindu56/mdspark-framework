@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: MDSpark predictor API (C1)
+  version: 1.0.0-draft
+  description: >-
+    Predicts the CPU and memory demand of each driver before launch. Memory is in MiB (2^20 bytes).
+    The caller uses a timeout of 2 s and falls back to static sizing on any error.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://predictor:8000
+security: []
+paths:
+  /v1/predict:
+    post:
+      operationId: predict
+      summary: Predict the demand of one driver
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkloadProfile' }
+      responses:
+        '200':
+          description: A prediction. Read `status` before using the numbers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Prediction' }
+        '422': { $ref: '#/components/responses/InvalidRequest' }
+        '503': { $ref: '#/components/responses/NoModel' }
+  /v1/predict/batch:
+    post:
+      operationId: predictBatch
+      summary: Predict for all drivers of one job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BatchRequest' }
+      responses:
+        '200':
+          description: One prediction per profile, in the order of the request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResponse' }
+        '422': { $ref: '#/components/responses/InvalidRequest' }
+        '503': { $ref: '#/components/responses/NoModel' }
+  /v1/models/active:
+    get:
+      operationId: activeModel
+      summary: The active model and its card
+      responses:
+        '200':
+          description: The active model.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActiveModel' }
+        '503': { $ref: '#/components/responses/NoModel' }
+  /healthz:
+    get:
+      operationId: health
+      summary: The process is alive
+      responses:
+        '200': { description: Alive. }
+        '500': { description: Not healthy. }
+  /readyz:
+    get:
+      operationId: ready
+      summary: A model is loaded
+      responses:
+        '200': { description: Ready. }
+        '503': { description: No model is loaded. }
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Prometheus metrics (C4)
+      responses:
+        '200':
+          description: Metrics in the Prometheus text format.
+          content:
+            text/plain:
+              schema: { type: string }
+        '500': { description: Metrics are not available. }
+components:
+  responses:
+    InvalidRequest:
+      description: The request is invalid. Every problem is listed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NoModel:
+      description: No model is loaded.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    WorkloadProfile:
+      type: object
+      description: What is known about one driver before launch.
+      required:
+        [algorithm, dataset_bytes, rows, features, iterations, drivers, cores_per_driver, sync_strategy]
+      properties:
+        algorithm:
+          type: string
+          minLength: 1
+          description: Workload name, as in the job specification. Unknown names give `unsupported`.
+        dataset_bytes:
+          type: integer
+          minimum: 0
+          description: Size of the whole dataset, not of one partition.
+        rows: { type: integer, minimum: 0, description: Rows of the whole dataset. }
+        features: { type: integer, minimum: 0, description: Feature columns. 0 for text. }
+        iterations: { type: integer, minimum: 1, description: Planned iteration limit. 1 for batch. }
+        k: { type: integer, minimum: 1, description: Clusters. Required when `algorithm` is kmeans. }
+        drivers: { type: integer, minimum: 1, description: Drivers, without the coordinator. }
+        cores_per_driver: { type: integer, minimum: 1, description: Planned Spark cores per driver. }
+        driver_heap_mib:
+          type: integer
+          minimum: 1
+          description: Planned JVM heap. Leave it out if the allocator will choose the heap.
+        sync_strategy: { type: string, enum: [allreduce, parameter-server, fedavg, none] }
+      if:
+        properties: { algorithm: { const: kmeans } }
+        required: [algorithm]
+      then:
+        required: [k]
+    Demand:
+      type: object
+      required: [p50, upper, quantile]
+      properties:
+        p50: { type: number, minimum: 0 }
+        upper: { type: number, minimum: 0, description: 'At least p50.' }
+        quantile:
+          type: number
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1
+          description: The share of real runs that `upper` is meant to cover, for example 0.9.
+    Prediction:
+      type: object
+      required: [model_version, status, reasons]
+      properties:
+        model_version: { type: string, minLength: 1 }
+        status:
+          type: string
+          enum: [ok, out_of_range, unsupported]
+          description: >-
+            `ok`: every input is inside the training range. `out_of_range`: at least one is not, so
+            the numbers are extrapolated. `unsupported`: there is no training data for this
+            workload, and there are no numbers.
+        reasons:
+          type: array
+          items: { type: string }
+          description: Why the status is not `ok`. Empty when it is.
+        out_of_range_features:
+          type: array
+          items: { type: string }
+        cpu_cores:
+          $ref: '#/components/schemas/Demand'
+          description: 95th percentile of the cores one driver uses.
+        memory_mib:
+          $ref: '#/components/schemas/Demand'
+          description: Peak memory of one driver container, not only of its JVM heap.
+      if:
+        properties: { status: { const: unsupported } }
+        required: [status]
+      then:
+        properties: { cpu_cores: false, memory_mib: false }
+      else:
+        required: [cpu_cores, memory_mib]
+    BatchRequest:
+      type: object
+      required: [profiles]
+      properties:
+        profiles:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: '#/components/schemas/WorkloadProfile' }
+    BatchResponse:
+      type: object
+      required: [predictions]
+      properties:
+        predictions:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Prediction' }
+    ActiveModel:
+      type: object
+      required: [model_version, card]
+      properties:
+        model_version: { type: string, minLength: 1 }
+        card:
+          type: object
+          description: The model card of spec §5.3.
+          required: [family, training_runs, training_data_sha256, feature_ranges, coverage, trained_at]
+          properties:
+            family: { type: string }
+            training_runs: { type: integer, minimum: 1 }
+            training_data_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+            framework_version: { type: string }
+            trained_at: { type: string, format: date-time }
+            feature_ranges:
+              type: object
+              description: Smallest and largest training value per numeric feature.
+              additionalProperties:
+                type: array
+                prefixItems: [{ type: number }, { type: number }]
+                minItems: 2
+                maxItems: 2
+            coverage:
+              type: object
+              description: Per algorithm, the share of held-out runs below the upper bound.
+              additionalProperties:
+                type: object
+                required: [cpu_cores, memory_mib]
+                properties:
+                  cpu_cores: { type: number, minimum: 0, maximum: 1 }
+                  memory_mib: { type: number, minimum: 0, maximum: 1 }
+    Error:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          minItems: 1
+          items: { type: string }

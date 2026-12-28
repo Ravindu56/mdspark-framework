@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Ravindu56/mdspark-framework/contracts/metrics/v1/run-record.schema.json",
+  "title": "MDSpark run record (C3)",
+  "description": "One JSON object per run, one run per line. Times are in milliseconds and memory is in MiB. null means that the value was not measured; it never means zero. Readers must accept fields they do not know.",
+  "type": "object",
+  "required": ["schema_version", "run_id", "written_at", "outcome", "versions", "experiment", "workload", "dataset", "sync", "allocation", "timing", "result", "drivers", "iterations"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "written_at": { "type": "string", "format": "date-time" },
+    "outcome": { "enum": ["succeeded", "failed"], "description": "Failed runs are recorded too, and are never samples." },
+    "error": { "type": ["string", "null"] },
+    "versions": {
+      "type": "object",
+      "description": "A run counts as evaluation evidence only if all three are set.",
+      "required": ["framework", "predictor", "deploy", "framework_commit"],
+      "properties": {
+        "framework": { "type": "string", "minLength": 1 },
+        "framework_commit": { "type": "string", "minLength": 1 },
+        "predictor": { "type": ["string", "null"] },
+        "deploy": { "type": ["string", "null"] },
+        "spark": { "type": "string" },
+        "java": { "type": "string" },
+        "mpi": { "type": "string" }
+      }
+    },
+    "experiment": {
+      "type": ["object", "null"],
+      "required": ["id", "repetition", "pilot"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "repetition": { "type": "integer", "minimum": 0 },
+        "pilot": { "type": "boolean" }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "required": ["name", "params"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "params": { "type": "object" }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "required": ["uri", "bytes", "md5", "rows", "rows_used", "features"],
+      "properties": {
+        "uri": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "md5": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "rows": { "type": "integer", "minimum": 0 },
+        "rows_used": { "type": ["integer", "null"], "minimum": 0 },
+        "features": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "sync": {
+      "type": "object",
+      "required": ["strategy", "topology"],
+      "properties": {
+        "strategy": { "enum": ["allreduce", "parameter-server", "fedavg", "none"] },
+        "topology": { "enum": ["star", "ring", "tree", "native", null] },
+        "staleness_bound": { "type": ["integer", "null"], "minimum": 0 },
+        "local_steps": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "allocation": {
+      "type": "object",
+      "required": ["mode", "source"],
+      "properties": {
+        "mode": { "enum": ["static", "predicted"] },
+        "source": { "enum": ["static", "prediction", "fallback"], "description": "What set the limits in the end." },
+        "reason": { "type": ["string", "null"], "description": "Why the fallback was used." },
+        "prediction": { "type": ["object", "null"], "description": "The predictor's answer (C1), unchanged." }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "description": "As seen by the coordinator, except load_ms, which is the slowest driver's.",
+      "required": ["startup_ms", "load_ms", "processing_ms", "total_ms"],
+      "properties": {
+        "startup_ms": { "$ref": "#/$defs/duration", "description": "From the start until every driver has a Spark session." },
+        "load_ms": { "$ref": "#/$defs/duration", "description": "null for workloads that read and compute in one pass." },
+        "processing_ms": { "$ref": "#/$defs/duration", "description": "Iterations, or the single pass and gathering of a batch job." },
+        "total_ms": { "$ref": "#/$defs/duration" }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["converged", "iterations", "objective"],
+      "properties": {
+        "converged": { "type": ["boolean", "null"] },
+        "iterations": { "type": "integer", "minimum": 0 },
+        "objective": { "type": ["number", "null"], "description": "Of the final model, over all rows." }
+      }
+    },
+    "drivers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per driver, ranks 1 to N.",
+      "items": {
+        "type": "object",
+        "required": ["rank", "host", "cores", "heap_mib", "requested", "enforced", "usage"],
+        "properties": {
+          "rank": { "type": "integer", "minimum": 1 },
+          "host": { "type": "string", "minLength": 1, "description": "The physical host, not the container." },
+          "rows": { "type": ["integer", "null"], "minimum": 0 },
+          "cores": { "type": "integer", "minimum": 1, "description": "Spark cores." },
+          "heap_mib": { "type": "integer", "minimum": 1 },
+          "requested": { "$ref": "#/$defs/limits", "description": "What the allocator asked for." },
+          "enforced": { "$ref": "#/$defs/limits", "description": "Read back from the container's cgroup. null means that no limit applied." },
+          "usage": {
+            "type": ["object", "null"],
+            "description": "The whole container, sampled once per second.",
+            "required": ["samples", "cpu_cores_mean", "cpu_cores_p95", "memory_mib_p95", "memory_mib_peak", "oom_kills"],
+            "properties": {
+              "samples": { "type": "integer", "minimum": 1 },
+              "cpu_cores_mean": { "type": "number", "minimum": 0 },
+              "cpu_cores_p95": { "type": "number", "minimum": 0 },
+              "memory_mib_p95": { "type": "number", "minimum": 0 },
+              "memory_mib_peak": { "type": "number", "minimum": 0 },
+              "heap_mib_peak": { "type": ["number", "null"], "minimum": 0 },
+              "cpu_throttled_ms": { "$ref": "#/$defs/duration" },
+              "oom_kills": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "iterations": {
+      "type": "array",
+      "description": "One entry per driver and iteration. Empty for batch workloads.",
+      "items": {
+        "type": "object",
+        "required": ["rank", "iteration", "compute_ms", "sync_ms", "barrier_wait_ms", "total_ms", "change", "objective"],
+        "properties": {
+          "rank": { "type": "integer", "minimum": 1 },
+          "iteration": { "type": "integer", "minimum": 1 },
+          "compute_ms": { "type": "number", "minimum": 0 },
+          "sync_ms": { "type": "number", "minimum": 0, "description": "Without barrier_wait_ms." },
+          "barrier_wait_ms": { "type": "number", "minimum": 0 },
+          "total_ms": { "type": "number", "minimum": 0 },
+          "serialize_ms": { "$ref": "#/$defs/duration" },
+          "state_bytes": { "type": ["integer", "null"], "minimum": 0 },
+          "change": { "type": ["number", "null"], "description": "null in the first iteration of a rule that compares objectives." },
+          "objective": { "type": "number", "description": "Of the state before this iteration's step." }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "duration": { "type": ["number", "null"], "minimum": 0 },
+    "limits": {
+      "type": "object",
+      "required": ["cpu", "memory_mib"],
+      "properties": {
+        "cpu": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "memory_mib": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    }
+  }
+}

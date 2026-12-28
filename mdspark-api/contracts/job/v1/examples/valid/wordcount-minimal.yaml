@@ -1,0 +1,8 @@
+apiVersion: mdspark.io/v1
+kind: MultiDriverJob
+metadata: { name: wordcount }
+spec:
+  workload: { name: wordcount }
+  data: { uri: "file:///data/input/text.txt", format: text }
+  drivers: 2
+  allocation: { mode: static, fallback: { cpu: 1.5, memoryMib: 1024 } }

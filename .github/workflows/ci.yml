@@ -23,3 +23,10 @@ jobs:
         env:
           SPARK_DRIVER_MEMORY: 512m
         run: bin/parity-run.sh
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -r bin/check-contracts-requirements.txt
+      - run: /tmp/venv/bin/python bin/check-contracts.py
