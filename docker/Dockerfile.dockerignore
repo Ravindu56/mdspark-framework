@@ -1,0 +1,7 @@
+*
+!bin/mdspark-rank
+!bin/jvm.options
+!docker/sshd_config
+!docker/ssh_config
+!docker/entrypoint.sh
+!target/stage/lib
