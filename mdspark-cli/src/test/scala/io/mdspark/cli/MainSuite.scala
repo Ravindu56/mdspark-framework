@@ -56,6 +56,15 @@ class MainSuite extends munit.FunSuite {
     assert(error(none ++ Seq("--topology", "star"): _*).contains("--topology"))
   }
 
+  test("the Spark baseline takes no cross-driver options") {
+    val spark = minimal ++ Seq("--engine", "spark")
+    assertEquals(Main.parse(spark, Map.empty).toOption.get.engine, "spark")
+    assertEquals(Main.parse(minimal, Map.empty).toOption.get.engine, "mdspark")
+    assert(error(spark ++ Seq("--sync", "fedavg"): _*).contains("--sync"))
+    assert(error(spark ++ Seq("--topology", "star"): _*).contains("--topology"))
+    assert(error(minimal ++ Seq("--engine", "flink"): _*).contains("flink"))
+  }
+
   test("logistic regression options") {
     val args = Seq("run", "--workload", "logreg", "--input", "in.csv")
     val options = iterative(args ++ Seq("--intercept", "false"))

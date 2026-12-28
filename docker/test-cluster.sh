@@ -124,6 +124,16 @@ PY
   result wordcount/wordcount_result.tsv | cmp - $data/wordcount/expected.tsv
   echo "word counts are identical"
 
+  echo "== baseline: one Spark driver and 4 executors"
+  COORDINATOR_HEAP=512m job coordinator run --engine spark --workload kmeans --k 3 --max-iter 10 \
+    --input /data/input/kmeans/points.csv --initial /data/input/kmeans/initial.csv \
+    --output /data/results/kmeans-spark
+  result kmeans-spark/run_manifest.json > "$work/manifest.json"
+  python3 bin/check-parity.py $data/kmeans/expected.json "$work/manifest.json"
+  COORDINATOR_HEAP=512m job coordinator run --engine spark --workload wordcount \
+    --input /data/input/wordcount/text.txt --output /data/results/wordcount-spark
+  result wordcount-spark/wordcount_result.tsv | cmp - $data/wordcount/expected.tsv
+
   echo "== allocation without a predictor"
   job allocate --workload wordcount --input /data/input/wordcount/text.txt --drivers 4 --cores 2 \
     --predictor http://localhost:8000 --fallback-cpu 2 --fallback-memory-mib 1024 \
@@ -139,7 +149,7 @@ allocation = json.load(sys.stdin)["allocation"]
 print(allocation)
 assert (allocation["mode"], allocation["source"]) == ("predicted", "fallback")
 assert "not reachable" in allocation["reason"]'
-  check_records succeeded 17
+  check_records succeeded 19
 }
 
 endless() { # name

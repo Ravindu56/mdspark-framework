@@ -31,6 +31,7 @@ services:
     environment:
       MDSPARK_DRIVER_HOSTS: ${DRIVER_HOSTS:?}
       SPARK_DRIVER_MEMORY: 512m
+      MDSPARK_COORDINATOR_MEMORY: ${COORDINATOR_HEAP:-256m}
       SLOTS_OVERRIDE: "2"
     deploy:
       resources:

@@ -25,6 +25,10 @@
         "mpi": { "type": "string" }
       }
     },
+    "engine": {
+      "enum": ["mdspark", "spark"],
+      "description": "spark: the baseline with one ordinary Spark driver. `drivers` then holds its executors, `iterations` is empty, and `sync.strategy` is none. Without this field: mdspark."
+    },
     "experiment": {
       "type": ["object", "null"],
       "required": ["id", "repetition", "pilot"],

@@ -350,13 +350,14 @@ The same rules apply in all three repos, so either team member can work in any o
 
 ## 8. Evaluation mapping
 
-The redesign is evaluated against four baselines on the proposal's metrics, and every experiment maps to one secondary objective.
+The redesign is evaluated in these configurations on the proposal's metrics, and every experiment maps to one secondary objective.
 
 | Configuration | Drivers | Sync | Allocation | Purpose |
 | --- | --- | --- | --- | --- |
 | B0 Prototype (PySpark, frozen tag) | N | Allreduce | Static | Parity: isolates the effect of the language and Spark-version change |
 | B1 Single-driver Spark | 1 | — | Static | Proposal baseline (i) |
 | B2 Multi-driver, no sync, no prediction | N | None (independent) | Static | Proposal baseline (ii) |
+| B3 Ordinary Spark cluster | 1, with N executors | — | Static | Added on 29 December 2026: shows what several drivers gain over one driver with the same resources (ADR 0007) |
 | F Full MDSpark | N | Allreduce / PS / FedAvg | Predicted | Framework under test |
 
 | Metric | Definition | Source field (C3) |
@@ -392,7 +393,7 @@ There are seven milestones, M0–M6. M0–M5 make up the EC6070 deliverable, and
    - Gate: parity with B0 on K-Means and LogReg (same seed, within tolerance).
 3. **M2 Containerized** (framework + deploy): driver, coordinator and predictor-stub images; compose stack with NFS; run records written to C3.
    - Gate: 4-driver K-Means and LogReg pass on the compose stack; the record validates against its schema.
-4. **M3 Multi-host Swarm** (deploy): 2–3 physical hosts, enforced limits, the scaling grid for B1, B2 and F (static allocation), and PS and FedAvg added.
+4. **M3 Multi-host Swarm** (deploy): 2–3 physical hosts, enforced limits, the scaling grid for B1, B2, B3 and F (static allocation), and PS and FedAvg added.
    - Gate: a cross-host scaling result exists; the 8-driver behaviour is explained or 8 drivers are dropped with a stated reason.
 5. **M4 Prediction + allocation** (predictor + framework): retrain on the M3 records, the predictor service, the allocator with fallback.
    - Gate: upper-bound coverage of at least 90% per algorithm; F with predicted allocation runs end to end.

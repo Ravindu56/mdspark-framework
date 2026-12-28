@@ -12,7 +12,7 @@ import org.apache.spark.{SparkConf, SparkContext}
 import io.mdspark.core._
 import io.mdspark.examples.{KMeans, LogisticRegression, WordCount}
 import io.mdspark.metrics._
-import io.mdspark.sync.{Allreduce, AllreduceBench, MpiTransport}
+import io.mdspark.sync.{Allreduce, AllreduceBench, InMemoryTransport, MpiTransport}
 
 /** Entry point of every rank. Start it through `bin/mdspark-rank` under `mpirun`. */
 object Main {
@@ -34,6 +34,8 @@ object Main {
       |  --experiment ID     experiment that the run record names
       |  --repetition N      repetition in the experiment (default 0)
       |  --pilot BOOL        a pilot is not a sample (default false)
+      |  --engine NAME       mdspark (default), or spark for the baseline: one Spark driver on rank 0
+      |                      and an executor on each other rank, without cross-driver options
       |  --allocation FILE   output of `allocate`, for the run record; readable by rank 0
       |
       |kmeans and logreg:
@@ -82,7 +84,8 @@ object Main {
       job: Job,
       cores: Option[Int],
       experiment: Option[Experiment] = None,
-      allocation: Option[Path] = None
+      allocation: Option[Path] = None,
+      engine: String = "mdspark"
   )
 
   private val Common = Set(
@@ -94,7 +97,8 @@ object Main {
     "experiment",
     "repetition",
     "pilot",
-    "allocation"
+    "allocation",
+    "engine"
   )
   private val Training =
     Set("max-iter", "tol", "topology", "sync", "local-steps", "staleness-bound")
@@ -140,6 +144,13 @@ object Main {
       flags.keys.find(flag => !Common(flag) && !specific(flag)).foreach { flag =>
         throw new IllegalArgumentException(s"unknown option '--$flag' for $name")
       }
+      val engine = flags.getOrElse("engine", "mdspark")
+      if (!Set("mdspark", "spark")(engine))
+        throw new IllegalArgumentException(s"--engine: '$engine' is not available")
+      if (engine == "spark")
+        Seq("sync", "topology", "local-steps", "staleness-bound").filter(flags.contains).foreach {
+          flag => throw new IllegalArgumentException(s"--$flag does not apply to --engine spark")
+        }
       val input = Paths.get(
         flags.getOrElse("input", throw new IllegalArgumentException("--input is required"))
       )
@@ -190,7 +201,7 @@ object Main {
       )
         throw new IllegalArgumentException("--repetition and --pilot need --experiment")
       val experiment = flags.get("experiment").map(Experiment(_, repetition, pilot))
-      Right(Options(job, cores, experiment, flags.get("allocation").map(Paths.get(_))))
+      Right(Options(job, cores, experiment, flags.get("allocation").map(Paths.get(_)), engine))
     } catch { case e: IllegalArgumentException => Left(e.getMessage) }
   }
 
@@ -259,6 +270,7 @@ object Main {
       job: Job,
       experiment: Option[Experiment],
       allocation: AllocationSource,
+      engine: String,
       mpi: String
   ): RunPlan = {
     def uri(input: Path): String = input.toAbsolutePath.normalize.toUri.toString
@@ -266,7 +278,9 @@ object Main {
       case Iterative(w, c, t) =>
         val limits =
           Seq("maxIter" -> c.maxIterations, "tol" -> c.tolerance, "seed" -> c.seed)
-        (w.name, w.parameters ++ limits, c.input, Some(c.mode), Some(t))
+        val shared = engine == "mdspark" // ordinary Spark has nothing to synchronise
+        val mode = Some(c.mode).filter(_ => shared)
+        (w.name, w.parameters ++ limits, c.input, mode, Some(t))
       case Batch(w, c) => (w.name, w.parameters, c.input, None, None)
       case _: Bench    => throw new IllegalArgumentException("a benchmark has no run record")
     }
@@ -295,7 +309,8 @@ object Main {
       ),
       mode.collect { case SyncMode.FedAvg(steps) => steps },
       mode.collect { case SyncMode.ParameterServer(bound) => bound },
-      allocation
+      allocation,
+      engine
     )
   }
 
@@ -311,6 +326,7 @@ object Main {
         options.allocation
           .filter(_ => transport.rank == 0)
           .fold(AllocationSource())(AllocateCommand.readSource),
+        options.engine,
         transport.library
       ),
       ManagementFactory.getRuntimeMXBean.getStartTime,
@@ -334,6 +350,8 @@ object Main {
         cgroup
       )
       val spark = () => sparkContext(transport.rank, budget.cores)
+      if (options.engine == "spark")
+        return runBaseline(options.job, transport, report, budget.cores, setup)
       options.job match {
         case Iterative(workload, config, topology) =>
           val sync = Allreduce(topology, transport)
@@ -353,6 +371,68 @@ object Main {
         report.fail(e.toString)
         throw e
     }
+  }
+
+  /** Ordinary Spark. The job itself runs on rank 0, between two threads that take the places of the
+    * coordinator and a single driver. So it uses the same code and writes the same files.
+    */
+  private def runBaseline(
+      job: Job,
+      transport: MpiTransport,
+      report: RunReport,
+      cores: => Int,
+      setup: => RankSetup
+  ): String =
+    if (transport.rank > 0) {
+      SparkCluster.host(transport, cores)
+      val measured =
+        transport.broadcast(Array.emptyDoubleArray, root = 0).map(v => Option(v).filterNot(_.isNaN))
+      report.succeed(ExecutorRun(loadTimeMs = measured(0), cacheOnDiskMib = measured(1)), setup)
+      ""
+    } else {
+      val peer = env("MDSPARK_DRIVER_HOSTS").map(_.split(",").head)
+      val results: Seq[FinishedRun] = SparkCluster.drive(transport, peer) { spark =>
+        InMemoryTransport.run(2) { local =>
+          job match {
+            case Iterative(workload, config, _) =>
+              IterativeJob.run(local, Allreduce("star", local), workload, config, spark)
+            case Batch(workload, config) => BatchJob.run(local, workload, config, spark)
+            case _: Bench                => throw new IllegalArgumentException("not a job")
+          }
+        }
+      }
+      val (coordinator, driver) = (results(0), results(1))
+      val executors = transport.size - 1
+      transport.broadcast(
+        Array(
+          driver.loadTimeMs.getOrElse(Double.NaN),
+          driver.cacheOnDiskMib.fold(Double.NaN)(_ / executors)
+        ),
+        root = 0
+      )
+      report.succeed(coordinator, setup)
+      s"executors=$executors iterations=${coordinator.iterationsRun} " +
+        s"objective=${coordinator.finalObjective.getOrElse("none")} " +
+        s"processing=${"%.2f".format(coordinator.processingTime)}s"
+    }
+
+  /** What the rank of an executor adds to the run record. Only the Spark driver sees iterations. */
+  private final case class ExecutorRun(
+      loadTimeMs: Option[Double],
+      cacheOnDiskMib: Option[Double]
+  ) extends FinishedRun {
+    override def dataset: Option[Partitions] = None
+    override def rowsUsed: Option[Long] = None
+    override def features: Option[Int] = None
+    override def localRows: Option[Long] = None
+    override def stateBytes: Option[Long] = None
+    override def readyAtMs: Long = 0
+    override def finishedAtMs: Long = 0
+    override def processingTime: Double = 0
+    override def converged: Option[Boolean] = None
+    override def iterationsRun: Int = 0
+    override def finalObjective: Option[Double] = None
+    override def records: Seq[IterationRecord] = Nil
   }
 
   def main(args: Array[String]): Unit = args match {

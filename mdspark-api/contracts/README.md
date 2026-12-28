@@ -53,6 +53,7 @@ These differ from the sketches in the base specification, or were left open ther
     round, compares with the other modes.
 12. **C3 has `cache_on_disk_mib` for each driver.** It shows runs that were slow for lack of memory.
 13. **C5 has the command `allocate`.** Limits must be known before the containers exist (ADR 0006).
+14. **C3 has `engine`.** It separates runs of the ordinary Spark baseline (ADR 0007).
 
 To review: read the five files and these points, and write the result as a comment on the pull request
 that turns the drafts into v1.
