@@ -3,6 +3,7 @@
 #
 #   driver                 waits for mpirun to start a rank over SSH
 #   coordinator ARGS...    waits for the drivers, then runs `mdspark-rank ARGS...` on all ranks
+#   allocate ARGS...       prints the limits for the drivers of a job; needs no key and no drivers
 #   anything else          runs that command
 #
 # Both roles need the job's private key in /run/secrets/mdspark-ssh/id. The coordinator also needs
@@ -85,5 +86,6 @@ coordinator() {
 case "${1:-}" in
   driver) setup_ssh; write_rank_env; exec /usr/sbin/sshd -D -e -f /opt/mdspark/ssh/sshd_config ;;
   coordinator) shift; setup_ssh; write_rank_env; coordinator "$@" ;;
+  allocate) exec /opt/mdspark/bin/mdspark-rank "$@" ;;
   *) exec "$@" ;;
 esac

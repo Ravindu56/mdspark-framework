@@ -123,7 +123,23 @@ PY
     --output /data/results/wordcount
   result wordcount/wordcount_result.tsv | cmp - $data/wordcount/expected.tsv
   echo "word counts are identical"
-  check_records succeeded 16
+
+  echo "== allocation without a predictor"
+  job allocate --workload wordcount --input /data/input/wordcount/text.txt --drivers 4 --cores 2 \
+    --predictor http://localhost:8000 --fallback-cpu 2 --fallback-memory-mib 1024 \
+    > "$work/allocation.json"
+  # The coordinator reads the file from storage, as it would on a cluster.
+  docker compose --progress quiet -f docker/compose.test.yml run --rm -T coordinator \
+    sh -c 'cat > /data/results/allocation.json' < "$work/allocation.json"
+  job coordinator run --workload wordcount --input /data/input/wordcount/text.txt \
+    --allocation /data/results/allocation.json --output /data/results/wordcount-allocated
+  result wordcount-allocated/runs.jsonl | python3 -c '
+import json, sys
+allocation = json.load(sys.stdin)["allocation"]
+print(allocation)
+assert (allocation["mode"], allocation["source"]) == ("predicted", "fallback")
+assert "not reachable" in allocation["reason"]'
+  check_records succeeded 17
 }
 
 endless() { # name

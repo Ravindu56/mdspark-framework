@@ -66,10 +66,10 @@ This repo is also the **source of truth for every cross-repo contract** (`mdspar
 
 | Module | Responsibility |
 | --- | --- |
-| `mdspark-api` | Contracts, domain types and SPI traits (`IterativeWorkload`, `SyncStrategy`, `Transport`, `Allocator`, `PredictorClient`) |
+| `mdspark-api` | Contracts, domain types and SPI traits (`IterativeWorkload`, `SyncStrategy`, `Transport`) |
 | `mdspark-core` | Coordinator, driver lifecycle, partitioning, checkpoint/restore |
 | `mdspark-sync` | Synchronous Allreduce (star, ring, tree), async parameter server, FedAvg; Open MPI, in-memory and gRPC transports |
-| `mdspark-allocator` | Predicted per-driver CPU/memory (upper bound + 10%), static fallback |
+| `mdspark-allocator` | Predictor client, predicted per-driver CPU/memory (upper bound + 10%), static fallback |
 | `mdspark-metrics` | Per-iteration timing, resource sampling, JSON Lines run records, Prometheus endpoint |
 | `mdspark-cli` | Single entry point: `mdspark run \| bench \| validate \| inspect` |
 | `mdspark-examples` | WordCount, K-Means, logistic regression |
@@ -102,7 +102,7 @@ The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([AD
 ## Documentation
 
 - [Base specification](docs/specs/mdspark-base-spec.md): architecture, contracts, module design, evaluation plan, milestones and the 16 settled decisions.
-- `docs/adr/`: architecture decision records (0001 to 0005 so far).
+- `docs/adr/`: architecture decision records (0001 to 0006 so far).
 
 ## Contributing
 
