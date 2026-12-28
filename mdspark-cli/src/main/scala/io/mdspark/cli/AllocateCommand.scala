@@ -9,6 +9,7 @@ import scala.util.Using
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import io.mdspark.allocator._
+import io.mdspark.core.SyncMode
 import io.mdspark.examples.{KMeans, LogisticRegression}
 import io.mdspark.metrics.AllocationSource
 
@@ -120,7 +121,11 @@ object AllocateCommand {
     val (algorithm, input, iterations, clusters, sync) = request.job match {
       case Main.Iterative(workload, config, _) =>
         val clusters = Option(workload).collect { case KMeans(k) => k }
-        (workload.name, config.input, config.maxIterations, clusters, config.mode.strategy)
+        val passes = config.mode match {
+          case SyncMode.FedAvg(localSteps) => config.maxIterations * localSteps
+          case _                           => config.maxIterations
+        }
+        (workload.name, config.input, passes, clusters, config.mode.strategy)
       case Main.Batch(workload, config) => (workload.name, config.input, 1, None, "none")
       case _: Main.Bench                => throw new IllegalArgumentException("not a job")
     }

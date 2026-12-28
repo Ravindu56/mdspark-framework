@@ -2,7 +2,7 @@
 
 JVM-native multi-driver execution framework for Apache Spark: a root coordinator, N independent Spark drivers, per-iteration cross-driver model synchronization, and workload-aware CPU and memory allocation.
 
-> **Status: M3 in progress.** K-Means, logistic regression (synchronous Allreduce) and WordCount run over MPI, also in containers, and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
+> **Status: M3 and M4 in progress.** K-Means, logistic regression and WordCount run over MPI, also in containers, and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
 
 ## Quick start
 
@@ -42,10 +42,15 @@ docker/test-cluster.sh "$tag"                # a coordinator and 4 drivers on th
 
 Every run, successful or not, adds one line to `runs.jsonl` in its output folder ([contract C3](mdspark-api/contracts/metrics/v1/run-record.schema.json)): versions, dataset, limits, usage per driver and times per iteration. Limits and usage are measured in containers only. Use `--experiment`, `--repetition` and `--pilot` to label a run.
 
+### Limits of the drivers
+
+`bin/mdspark-rank allocate` asks the predictor for the CPU and memory limits of each driver before launch, and falls back to static limits ([ADR 0006](docs/adr/0006-allocation-before-launch.md)).
+
 ## Not built yet
 
 - Checkpoints, the job file (C2) and the metrics endpoint (C4) of the [contract drafts](mdspark-api/contracts/README.md)
-- `mdspark-allocator` and `mdspark-operator`
+- A trained model in the predictor. Until then, `allocate` gives the static limits.
+- `mdspark-operator`
 - Published images. Everything so far was run on one host.
 
 ## Where this repo fits

@@ -27,6 +27,9 @@ class AllocateCommandSuite extends munit.FunSuite {
       request(args("kmeans", static ++ Seq("--k", "3", "--sync", "none"): _*))
     )
     assertEquals((kmeans.features, kmeans.clusters, kmeans.syncStrategy), (3, Some(3), "none"))
+    val fedAvg = Seq("--sync", "fedavg", "--local-steps", "5", "--max-iter", "4")
+    val averaged = AllocateCommand.profile(request(args("logreg", static ++ fedAvg: _*)))
+    assertEquals((averaged.iterations, averaged.syncStrategy), (20, "fedavg"))
     val words = AllocateCommand.profile(request(args("wordcount", static: _*)))
     assertEquals((words.features, words.iterations, words.syncStrategy), (0, 1, "none"))
   }

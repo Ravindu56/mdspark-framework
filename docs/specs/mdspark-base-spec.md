@@ -337,7 +337,7 @@ hadolint for any Dockerfiles, `docker compose config` validation, `helm lint` an
 
 The same rules apply in all three repos, so either team member can work in any of them.
 
-- **Branching:** `main` is protected and always releasable. Use short-lived `feat/`, `fix/` and `exp/` branches, and squash-merge them.
+- **Branching:** `main` is protected and always releasable. Use short-lived `feat/`, `fix/` and `exp/` branches, and merge them with a merge commit: mdspark-deploy pins commits, and squashing would remove them from `main`.
 - **Reviews:** every PR is approved by the other team member. A contract change also needs a linked follow-up issue in each consuming repo.
 - **Commits:** Conventional Commits (`feat(sync): add FedAvg strategy`), so changelogs can be generated per release.
 - **Planning:** one GitHub Project board spanning all three repos, using labels `area/*`, `phase/*` and `objective/1a–2d`.
@@ -386,7 +386,7 @@ Proposed experiment grid: drivers {1, 2, 4, 8} × data size {100 MB, 1 GB, 5 GB}
 
 There are seven milestones, M0–M6. M0–M5 make up the EC6070 deliverable, and M6 is the Kubernetes extension. Each one ends at a gate that must pass before the next starts. Development started once the prototype's core code was complete. No dates are set yet.
 
-1. **M0 Bootstrap** (all repos): builds, CI, empty module skeletons, contracts C1–C5 at draft v1, ADRs for D1–D16, Open MPI spike (§4.7).
+1. **M0 Bootstrap** (all repos): builds, CI, module skeletons (`mdspark-operator` starts with M6), contracts C1–C5 at draft v1, ADRs for D1–D16, Open MPI spike (§4.7).
    - Gate: CI green in all three repos; contracts reviewed by both members; the Open MPI spike passes, or the gRPC fallback is adopted.
 2. **M1 Core on one host** (framework): coordinator, driver lifecycle, synchronous Allreduce over `InMemoryTransport` and `MpiTransport`, and the three example workloads.
    - Gate: parity with B0 on K-Means and LogReg (same seed, within tolerance).
@@ -407,7 +407,7 @@ All 16 decisions were settled on 15 Nov 2026; ADR 0001 records D6 and ADR 0003 t
 
 - [x] Open MPI integration spike: JDK 25, Spark 4.2.0 and `mpirun` across containers (§4.7). Passed on one host; several hosts follow in M3.
 - [x] Choose the JDK for all images: 25 (ADR 0001).
-- [ ] Set the B0 parity tolerance after the first parity run, because B0 also differs in Spark version if the prototype used an older Spark.
+- [x] Set the B0 parity tolerance after the first parity run: 1e-6 relative stays. Measured differences are below 1e-14.
 
 | # | Decision | Chosen | Effect on this spec |
 | --- | --- | --- | --- |

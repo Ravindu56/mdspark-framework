@@ -73,7 +73,7 @@
               "type": "string",
               "enum": ["star", "ring", "tree", "native"],
               "default": "star",
-              "description": "For allreduce."
+              "description": "For allreduce and fedavg."
             },
             "stalenessBound": {
               "type": "integer",
@@ -95,6 +95,11 @@
           "required": ["mode", "fallback"],
           "properties": {
             "mode": { "type": "string", "enum": ["static", "predicted"] },
+            "coresPerDriver": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Spark cores of each driver. Without it, fallback.cpu rounded down, and at least 1. The allocator sets the CPU limit, not this number."
+            },
             "fallback": {
               "type": "object",
               "additionalProperties": false,

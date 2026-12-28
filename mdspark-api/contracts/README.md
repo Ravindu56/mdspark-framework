@@ -9,9 +9,9 @@ First review: done on 28 December 2026. Second review: open.
 
 | Contract | File | Used by the framework today |
 | --- | --- | --- |
-| C1 Predictor API | `predictor/v1/openapi.yaml` | No |
+| C1 Predictor API | `predictor/v1/openapi.yaml` | Yes, by `allocate`: `/v1/predict` only |
 | C2 Job specification | `job/v1/job.schema.json` | No; the CLI takes options |
-| C3 Run record | `metrics/v1/run-record.schema.json` | Yes, except `serialize_ms` and predicted allocation |
+| C3 Run record | `metrics/v1/run-record.schema.json` | Yes, except `serialize_ms` |
 | C4 Runtime metrics | `metrics/v1/prometheus.md` | No |
 | C5 Container interface | `runtime/v1/images.md` | Yes, except the metrics port |
 
@@ -40,10 +40,19 @@ These differ from the sketches in the base specification, or were left open ther
    class in the image, and would tie job files to package names.
 5. **C2 has `format` (`csv` or `text`) and no `partitioning`.** The framework deals out lines in
    turn. It does not read Parquet or split by file.
-6. **C2 accepts settings that the framework does not have yet:** checkpoints, `s3a://`
-   and predicted allocation. It must refuse them with a clear message until they exist.
+6. **C2 accepts settings that the framework does not have yet:** checkpoints and `s3a://`. It must
+   refuse them with a clear message until they exist.
 7. **C3 `sync_ms` leaves out the barrier wait,** as the formula in spec §8 needs. The CSV files
    still include the wait in `sync_time_s`.
 8. **C5 uses one build for the coordinator and driver images.**
 9. **C3 lets a failed run leave out what it did not measure.** A job can fail before the dataset is
    read, so the dataset's size and checksum may be null and the list of drivers empty.
+10. **C2 has `coresPerDriver`.** The predictor needs the Spark cores, and a predicted CPU limit can be
+    a fraction such as 2.4.
+11. **C1 `iterations` counts passes over the data,** so that FedAvg, with several local steps in each
+    round, compares with the other modes.
+12. **C3 has `cache_on_disk_mib` for each driver.** It shows runs that were slow for lack of memory.
+13. **C5 has the command `allocate`.** Limits must be known before the containers exist (ADR 0006).
+
+To review: read the five files and these points, and write the result as a comment on the pull request
+that turns the drafts into v1.
