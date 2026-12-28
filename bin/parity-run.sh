@@ -22,6 +22,16 @@ for topology in star ring tree native; do
   python3 bin/check-parity.py $data/logreg/expected.json "$out/logreg-$topology/run_manifest.json" 1
 done
 
-run wordcount --workload wordcount --input $data/wordcount/text.txt
-cmp $data/wordcount/expected.tsv "$out/wordcount/wordcount_result.tsv"
+# The baseline: one Spark driver with two executors.
+run kmeans-spark --engine spark --workload kmeans --k 3 --max-iter 10 \
+  --input $data/kmeans/points.csv --initial $data/kmeans/initial.csv
+python3 bin/check-parity.py $data/kmeans/expected.json "$out/kmeans-spark/run_manifest.json"
+run logreg-spark --engine spark --workload logreg --intercept false \
+  --lr 0.5 --max-iter 40 --tol 0.001 --input $data/logreg/points.csv
+python3 bin/check-parity.py $data/logreg/expected.json "$out/logreg-spark/run_manifest.json" 1
+
+for engine in mdspark spark; do
+  run "wordcount-$engine" --engine "$engine" --workload wordcount --input $data/wordcount/text.txt
+  cmp $data/wordcount/expected.tsv "$out/wordcount-$engine/wordcount_result.tsv"
+done
 echo "word counts are identical"

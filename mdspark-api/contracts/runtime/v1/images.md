@@ -48,7 +48,7 @@ variable in this table that is set.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SPARK_DRIVER_MEMORY` | 75% of RAM divided by the drivers | JVM heap of a driver, such as `480m` or `1g` |
-| `MDSPARK_COORDINATOR_MEMORY` | `256m` | JVM heap of the coordinator |
+| `MDSPARK_COORDINATOR_MEMORY` | `256m`, or `1g` with `--engine spark` | JVM heap of the coordinator |
 | `SLOTS_OVERRIDE` | visible CPUs divided by the drivers | Spark cores per driver |
 | `MPJ_SHARED_STORAGE` | `/data/shared` in the images | Folder that all ranks can read |
 | `MDSPARK_GIT_COMMIT` | set in the image | Commit written to the run record |

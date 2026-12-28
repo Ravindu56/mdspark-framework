@@ -28,6 +28,10 @@ With `--sync parameter-server --staleness-bound 1` a driver does not wait for th
 
 Read [ADR 0004](docs/adr/0004-fedavg-uses-the-global-step.md) and [ADR 0005](docs/adr/0005-parameter-server.md) before you compare the modes.
 
+### The Spark baseline
+
+`--engine spark` runs the same workload on ordinary Spark: rank 0 is the only Spark driver, and every other rank hosts one executor with the cores and heap of an MDSpark driver. [ADR 0007](docs/adr/0007-spark-baseline.md) explains what the comparison shows.
+
 ### In containers
 
 ```bash

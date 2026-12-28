@@ -72,7 +72,8 @@ final case class RunPlan(
     topology: Option[String],
     localSteps: Option[Int] = None,
     stalenessBound: Option[Int] = None,
-    allocation: AllocationSource = AllocationSource()
+    allocation: AllocationSource = AllocationSource(),
+    engine: String = "mdspark"
 )
 
 /** What the coordinator knows after a successful run. */
@@ -220,6 +221,7 @@ object RunRecord {
         "experiment" -> plan.experiment.map(e =>
           obj("id" -> e.id, "repetition" -> e.repetition, "pilot" -> e.pilot)
         ),
+        "engine" -> plan.engine,
         "workload" -> obj("name" -> plan.workload, "params" -> obj(plan.params: _*)),
         "sync" -> obj(
           "strategy" -> plan.strategy,

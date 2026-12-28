@@ -6,7 +6,7 @@ import scala.collection.mutable
 
 import io.mdspark.api.Transport
 
-/** N ranks as threads of one JVM, for tests. */
+/** N ranks as threads of one JVM, for tests and for the Spark baseline. */
 object InMemoryTransport {
 
   /** State of one job. An abort is permanent: it also fails ranks that arrive after it. */
