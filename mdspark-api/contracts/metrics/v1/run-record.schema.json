@@ -44,12 +44,13 @@
     },
     "dataset": {
       "type": "object",
+      "description": "bytes, md5 and rows are null only in failed runs.",
       "required": ["uri", "bytes", "md5", "rows", "rows_used", "features"],
       "properties": {
         "uri": { "type": "string" },
-        "bytes": { "type": "integer", "minimum": 0 },
-        "md5": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
-        "rows": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "md5": { "type": ["string", "null"], "pattern": "^[0-9a-f]{32}$" },
+        "rows": { "type": ["integer", "null"], "minimum": 0 },
         "rows_used": { "type": ["integer", "null"], "minimum": 0 },
         "features": { "type": ["integer", "null"], "minimum": 0 }
       }
@@ -96,8 +97,7 @@
     },
     "drivers": {
       "type": "array",
-      "minItems": 1,
-      "description": "One entry per driver, ranks 1 to N.",
+      "description": "One entry per driver, ranks 1 to N. May be empty in failed runs.",
       "items": {
         "type": "object",
         "required": ["rank", "host", "cores", "heap_mib", "requested", "enforced", "usage"],
@@ -111,7 +111,7 @@
           "enforced": { "$ref": "#/$defs/limits", "description": "Read back from the container's cgroup. null means that no limit applied." },
           "usage": {
             "type": ["object", "null"],
-            "description": "The whole container, sampled once per second.",
+            "description": "The whole container, sampled once per second. Memory leaves out file pages that the kernel can drop at any time. null outside a container.",
             "required": ["samples", "cpu_cores_mean", "cpu_cores_p95", "memory_mib_p95", "memory_mib_peak", "oom_kills"],
             "properties": {
               "samples": { "type": "integer", "minimum": 1 },
@@ -146,6 +146,14 @@
           "objective": { "type": "number", "description": "Of the state before this iteration's step." }
         }
       }
+    }
+  },
+  "if": { "properties": { "outcome": { "const": "succeeded" } } },
+  "then": {
+    "properties": {
+      "dataset": { "properties": { "bytes": { "type": "integer" }, "md5": { "type": "string" }, "rows": { "type": "integer" } } },
+      "timing": { "properties": { "startup_ms": { "type": "number" }, "processing_ms": { "type": "number" }, "total_ms": { "type": "number" } } },
+      "drivers": { "minItems": 1 }
     }
   },
   "$defs": {

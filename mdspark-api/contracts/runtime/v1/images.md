@@ -14,7 +14,8 @@ version and the same paths on every rank.
 - Tags are the framework version or the commit, never `latest` for a measured run. The label
   `org.opencontainers.image.revision` holds the commit.
 - Ranks run as user `mdspark` (UID 1000), not as root. The NFS export must let that UID write.
-- The framework is in `/opt/mdspark`. The entry point of a rank is `/opt/mdspark/bin/mdspark-rank`.
+- The framework is in `/opt/mdspark`. The entry point takes `driver`, or
+  `coordinator` with the arguments of `mdspark-rank`.
 
 ## Ports
 
@@ -34,7 +35,7 @@ them. The SSH port is reachable only inside that network and is never published 
 | `/data/input` | read | Datasets |
 | `/data/shared` | write, the same volume on every rank | Partitions of running jobs |
 | `/data/results` | write, coordinator and drivers | Run records and metrics |
-| `/run/secrets/mdspark-ssh` | read | SSH key pair of the job. Never part of an image |
+| `/run/secrets/mdspark-ssh/id` | read | Private SSH key of the job, which also serves as host key. Never part of an image |
 
 ## Environment
 
@@ -49,6 +50,16 @@ variable in this table that is set.
 | `MPJ_SHARED_STORAGE` | `/data/shared` in the images | Folder that all ranks can read |
 | `MDSPARK_GIT_COMMIT` | set in the image | Commit written to the run record |
 | `MDSPARK_MPI_LIBRARY` | `libmpi.so.40` | MPI library to load |
+| `MDSPARK_PREDICTOR_VERSION`, `MDSPARK_DEPLOY_VERSION` | not set | Versions written to the run record |
+
+These variables belong to one container and are not passed on:
+
+| Variable | Container | Meaning |
+| --- | --- | --- |
+| `MDSPARK_DRIVER_HOSTS` | coordinator | Comma-separated host names, one per driver. Required |
+| `MDSPARK_START_TIMEOUT` | coordinator | Seconds to wait for all drivers (default 120) |
+| `MDSPARK_NODE` | driver | Name of the physical host, for the run record |
+| `MDSPARK_REQUESTED_CPU`, `MDSPARK_REQUESTED_MEMORY_MIB` | driver | The limits that were asked for, for the run record |
 
 ## Limits
 
@@ -56,6 +67,10 @@ variable in this table that is set.
   `SPARK_DRIVER_MEMORY` and `SLOTS_OVERRIDE` must be set, because the defaults look at the host.
 - The memory limit covers the whole container: JVM heap, JVM overhead and MPI. The heap must
   therefore be smaller than the limit. The share is set after the first measurements in containers.
+- Swap must be off for drivers (`memswap_limit` equal to the memory limit). Otherwise a driver that
+  exceeds its limit becomes slow instead of failing.
+- Below 2 CPUs or about 1.8 GB, the JVM chooses the serial garbage collector instead of G1. Runs on
+  both sides of that border are not comparable.
 - Each rank reads its limits back from its cgroup and writes them to the run record (C3).
 
 ## Exit codes
@@ -65,3 +80,6 @@ variable in this table that is set.
 | 0 | The job succeeded |
 | 2 | Invalid arguments or job specification; nothing was started |
 | other | The job failed; all ranks were stopped |
+
+These are the exit codes of the coordinator container. Do not use the exit code of a bare `mpirun`:
+version 5.0.7 can return 0 after it has lost a driver. The entry point checks for this.

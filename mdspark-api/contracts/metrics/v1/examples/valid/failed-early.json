@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "run_id": "20261228T063000-1a2b3c4d",
+  "written_at": "2026-12-28T06:30:12Z",
+  "outcome": "failed",
+  "error": "rank 2 ran out of memory",
+  "versions": {
+    "framework": "0.1.0",
+    "framework_commit": "e9c1161",
+    "predictor": null,
+    "deploy": "0.1.0",
+    "spark": "4.2.0",
+    "java": "25.0.5",
+    "mpi": "Open MPI 5.0.8"
+  },
+  "experiment": {
+    "id": "E2-kmeans-scaling",
+    "repetition": 1,
+    "pilot": false
+  },
+  "workload": {
+    "name": "kmeans",
+    "params": {
+      "k": 3,
+      "maxIter": 2,
+      "tol": 0.0001,
+      "seed": 42
+    }
+  },
+  "dataset": {
+    "uri": "file:///data/input/kmeans.csv",
+    "bytes": null,
+    "md5": null,
+    "rows": null,
+    "rows_used": null,
+    "features": null
+  },
+  "sync": {
+    "strategy": "allreduce",
+    "topology": "star"
+  },
+  "allocation": {
+    "mode": "static",
+    "source": "static",
+    "reason": null,
+    "prediction": null
+  },
+  "timing": {
+    "startup_ms": null,
+    "load_ms": null,
+    "processing_ms": null,
+    "total_ms": 1500
+  },
+  "result": {
+    "converged": null,
+    "iterations": 0,
+    "objective": null
+  },
+  "drivers": [],
+  "iterations": []
+}
