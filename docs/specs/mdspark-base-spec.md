@@ -152,7 +152,7 @@ trait Allocator {
 | Async parameter server | Drivers push updates and pull the latest state without a barrier | staleness bound s | No |
 | FedAvg | Drivers run E local steps between averaging rounds | local steps E | No |
 
-Transports: `MpiTransport` (Open MPI Java bindings over JNI) is the default for deployments (D6), and `InMemoryTransport` runs N drivers in one JVM for tests. `mpirun` starts every rank: the coordinator is rank 0 and the drivers are ranks 1…N. The Allreduce topology is set per job: star (gather and broadcast through the coordinator; the default), ring or tree (D8). Open MPI's native `allReduce` is kept as a measured comparison. A gRPC transport behind the same trait is the last-resort fallback.
+Transports: `MpiTransport` (our own wrapper over the Open MPI C library) is the default for deployments (D6), and `InMemoryTransport` runs N drivers in one JVM for tests. `mpirun` starts every rank: the coordinator is rank 0 and the drivers are ranks 1…N. The Allreduce topology is set per job: star (gather and broadcast through the coordinator; the default), ring or tree (D8). Open MPI's native `allReduce` is kept as a measured comparison. A gRPC transport behind the same trait is the last-resort fallback.
 
 ### 4.4 Metrics emitted
 
@@ -189,18 +189,17 @@ spec:
 | --- | --- | --- |
 | Scala | 2.13 | [Spark 4.2.0 is published for Scala 2.13](https://index.scala-lang.org/apache/spark/artifacts/spark-pipelines/4.2.0) |
 | Apache Spark | 4.2.0 | [Released July 2026](https://spark.apache.org/releases/spark-release-4-2-0.html), the third 4.x release |
-| JDK | 17 or 21 (open item) | Spark 4.x needs Java 17 or later; the Open MPI spike decides between the two |
-| Build | sbt | `mpi.jar` comes from the Open MPI install in the base image, added as an unmanaged JAR |
-| MPI library | Open MPI 5.0.x, built with `--enable-mpi-java` | [Java bindings are provisional](https://docs.open-mpi.org/en/main/features/java.html) and need shared libraries |
+| JDK | 25 | The MPI wrapper needs JDK 22 or later; 25 is the long-term-support release that Spark 4.2 supports |
+| Build | sbt | One multi-project build |
+| MPI library | Open MPI 5.0.x | Called through our own wrapper ([ADR 0001](../adr/0001-own-mpi-wrapper.md)); a packaged build is enough |
 | Operator | Java | Java Operator SDK or fabric8 client |
 | Licence | Apache-2.0 | Open MPI's BSD-style licence is compatible |
 
-**Open MPI integration spike (before M1).** The Java bindings are maintained but provisional, and they pass Java arrays through JNI. Spend about one day proving the full stack:
+**Open MPI integration spike (before M1).** The wrapper works with Spark on one host (ADR 0001). The checks across containers remain:
 
-- Base image: Open MPI 5.0.x built from source with `--enable-mpi-java`, JDK 17 and 21, and Spark 4.2.0.
+- Base image: Open MPI 5.0.x, JDK 25 and Spark 4.2.0.
 - 4 containers started by `mpirun` from a hostfile. Each rank opens a SparkSession and runs an Allreduce of 1,000,000 doubles via star, ring and the native `allReduce`, checked against a local sum.
-- Compare Java arrays with direct buffers (`MPI.newDoubleBuffer`), because arrays are copied through JNI.
-- Pass: correct results on at least one JDK, which then fixes the JDK. Fail: adopt the gRPC fallback and record the reason in an ADR.
+- Pass: correct results. Fail: adopt the gRPC fallback and record the reason in an ADR.
 
 **Launching.** `mpirun` starts every rank over SSH, so the images run `sshd`, share a key and run ranks as a non-root user. On Swarm, a launcher service builds the hostfile from Swarm DNS names. On Kubernetes, the operator creates a Volcano Job with the `mpi` plugin, which sets up SSH and per-task host files. The Kubeflow MPI Operator would also work, because it uses standard `mpirun`.
 
@@ -386,8 +385,8 @@ There are seven milestones, M0–M6. M0–M5 make up the EC6070 deliverable, and
 
 All 16 decisions were settled on 15 Nov 2026; record each one as an ADR in `mdspark-framework/docs/adr/`. Three follow-up items came out of them:
 
-- [ ] Open MPI integration spike before M1: JDK 17/21, Spark 4.2.0 and `mpirun` across containers (§4.7).
-- [ ] Choose JDK 17 or 21 for all images, based on the spike result.
+- [ ] Open MPI integration spike before M1: JDK 25, Spark 4.2.0 and `mpirun` across containers (§4.7). One host passes.
+- [x] Choose the JDK for all images: 25 (ADR 0001).
 - [ ] Set the B0 parity tolerance after the first parity run, because B0 also differs in Spark version if the prototype used an older Spark.
 
 | # | Decision | Chosen | Effect on this spec |
@@ -397,7 +396,7 @@ All 16 decisions were settled on 15 Nov 2026; record each one as an ADR in `mdsp
 | D3 | Language | Scala 2.13 for core and sync; Java for the operator | §4.7 |
 | D4 | Spark version | 4.2.0 | B0 comparison covers both the language and the Spark version (§8) |
 | D5 | Build tool | sbt | §4.7 |
-| D6 | Cross-driver transport | Open MPI Java bindings (revised from MPJ Express on 15 Nov) | `MpiTransport` is the default; Open MPI spike before M1; gRPC as last-resort fallback |
+| D6 | Cross-driver transport | Own wrapper over the Open MPI C library (revised from the Java bindings on 28 Dec, ADR 0001) | `MpiTransport` is the default; Open MPI spike before M1; gRPC as last-resort fallback |
 | D7 | Coordinator placement | Separate process | Coordinator is MPI rank 0, started by the same `mpirun` |
 | D8 | Allreduce topology | Configurable: star (default), ring, tree | `sync.topology` in the job spec |
 | D9 | Parameter-server host | Coordinator | No extra PS process |
@@ -413,5 +412,4 @@ All 16 decisions were settled on 15 Nov 2026; record each one as an ADR in `mdsp
 
 - Saleh et al., "MPJ-SPARK Integration-Based Technique to Enhance Big Data Analytics in High Performance Computing Environments," *IEEE Access*, 2025, doi: 10.1109/ACCESS.2025.3584744. (State-of-the-art architectural reference.)
 - [Apache Spark 4.2.0 release notes](https://spark.apache.org/releases/spark-release-4-2-0.html)
-- [Open MPI Java bindings](https://docs.open-mpi.org/en/main/features/java.html)
 - [Volcano MPI plugin](https://volcano.sh/en/docs/user-guide/how_to_use_mpi_plugin)

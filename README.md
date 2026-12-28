@@ -2,7 +2,29 @@
 
 JVM-native multi-driver execution framework for Apache Spark: a root coordinator, N independent Spark drivers, per-iteration cross-driver model synchronization, and workload-aware CPU and memory allocation.
 
-> **Status: specification only.** Development starts after the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)) is finished and tagged. Until then this repo holds the base specification and repository setup. See [docs/specs/mdspark-base-spec.md](docs/specs/mdspark-base-spec.md).
+> **Status: M1 in progress.** K-Means runs with synchronous Allreduce over MPI and matches the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
+
+## Quick start
+
+Needs JDK 25, sbt and Open MPI (on Ubuntu: `apt install openmpi-bin`).
+
+```bash
+sbt test    # unit tests, and whole jobs with every rank in one JVM
+sbt stage   # collects the runtime JARs in target/stage/lib
+data=mdspark-examples/src/test/resources/parity
+mpirun --bind-to none --oversubscribe -np 3 bin/mdspark-rank run \
+  --workload kmeans --input $data/points.csv --k 3 --output results/demo
+```
+
+Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two drivers. Each run writes `run_manifest.json` and one metrics CSV per rank. `SPARK_DRIVER_MEMORY` sets a driver's heap, `SLOTS_OVERRIDE` its Spark cores, and `MPJ_SHARED_STORAGE` the folder that all ranks can read. Run `bin/mdspark-rank` without arguments for all options.
+
+## Not built yet
+
+- Logistic regression and WordCount
+- Ring and tree topologies, the parameter server and FedAvg
+- Checkpoints, the job-specification file and the contracts
+- `mdspark-allocator`, `mdspark-metrics` and `mdspark-operator`
+- Container images. Everything so far was run on one host.
 
 ## Where this repo fits
 
@@ -37,11 +59,11 @@ This repo is also the **source of truth for every cross-repo contract** (`mdspar
 | --- | --- |
 | Language | Scala 2.13 (Java for the operator) |
 | Spark | 4.2.0 |
-| JDK | 17 or 21, fixed by the Open MPI spike |
+| JDK | 25 |
 | Build | sbt, one multi-project build and one version |
-| Cross-driver transport | Open MPI 5.0.x Java bindings (`mpirun`); gRPC as last-resort fallback |
+| Cross-driver transport | Own wrapper over the Open MPI C library (`mpirun`); gRPC as last-resort fallback |
 
-The Open MPI Java bindings are not on Maven Central: `mpi.jar` comes from the Open MPI install in the shared base image (spec §4.7).
+The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([ADR 0001](docs/adr/0001-own-mpi-wrapper.md)). It is tested with 4.1.6; 5.0.x is still to be tested.
 
 ## Roadmap
 
@@ -58,7 +80,7 @@ The Open MPI Java bindings are not on Maven Central: `mpi.jar` comes from the Op
 ## Documentation
 
 - [Base specification](docs/specs/mdspark-base-spec.md): architecture, contracts, module design, evaluation plan, milestones and the 16 settled decisions.
-- `docs/adr/`: architecture decision records (to be added in M0, one per decision in spec §10).
+- `docs/adr/`: architecture decision records (0001 and 0002 so far).
 
 ## Contributing
 
