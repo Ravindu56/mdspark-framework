@@ -19,10 +19,11 @@ object RunRecords {
     map
   }
 
-  def writeRank(output: Path, workload: String, rank: Int, result: JobResult): Unit = {
+  def writeRank(output: Path, workload: IterativeWorkload, rank: Int, result: JobResult): Unit = {
     Files.createDirectories(output)
+    val (change, objective) = workload.metricNames
     val header =
-      "iteration,spark_time_s,sync_time_s,iter_time_s,centroid_shift,global_wcss,barrier_wait_s"
+      s"iteration,spark_time_s,sync_time_s,iter_time_s,$change,$objective,barrier_wait_s"
     val rows = result.iterations.map { r =>
       "%d,%.6f,%.6f,%.6f,%s,%s,%.6f".formatLocal(
         Locale.ROOT,
@@ -35,7 +36,7 @@ object RunRecords {
         r.barrierWait
       )
     }
-    Files.write(output.resolve(s"${workload}_metrics_rank$rank.csv"), (header +: rows).asJava)
+    Files.write(output.resolve(s"${workload.name}_metrics_rank$rank.csv"), (header +: rows).asJava)
     ()
   }
 
@@ -72,7 +73,8 @@ object RunRecords {
       "converged" -> result.converged,
       "final_objective" -> result.finalObjective,
       "total_time_s" -> result.totalTime,
-      "final_state" -> result.state
+      "final_state" -> result.state,
+      "statistics" -> result.statistics
     )
     json.writeValue(config.output.resolve("run_manifest.json").toFile, manifest)
   }

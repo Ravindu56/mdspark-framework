@@ -2,14 +2,12 @@ package io.mdspark.examples
 
 import java.nio.file.Path
 
-import scala.reflect.ClassTag
 import scala.util.Random
 
 import org.apache.spark.SparkContext
 import org.apache.spark.rdd.RDD
-import org.apache.spark.storage.StorageLevel
 
-import io.mdspark.core.{DriverData, IterativeWorkload}
+import io.mdspark.core.{DriverData, IterativeWorkload, StopRule}
 
 /** Lloyd's K-Means. The state is the k x d centroid matrix, row by row. The update holds the
   * coordinate sums (k x d), the point counts (k) and the within-cluster sum of squares (1).
@@ -25,7 +23,16 @@ final case class KMeans(k: Int) extends IterativeWorkload {
   override def load(spark: SparkContext, partition: Path): DriverData =
     KMeansData.load(spark, partition, k)
 
-  override def nextState(state: Array[Double], globalUpdate: Array[Double]): Array[Double] = {
+  /** The Frobenius norm between consecutive centroid sets (MDS-WKL-012). */
+  override def stopRule: StopRule = StopRule.StateChange
+  override def metricNames: (String, String) = ("centroid_shift", "global_wcss")
+
+  override def nextState(
+      state: Array[Double],
+      globalUpdate: Array[Double],
+      iteration: Int,
+      maxIterations: Int
+  ): Array[Double] = {
     val d = state.length / k
     Array.tabulate(state.length) { i =>
       val count = globalUpdate(state.length + i / d)
@@ -34,14 +41,7 @@ final case class KMeans(k: Int) extends IterativeWorkload {
   }
 
   override def objective(globalUpdate: Array[Double]): Double = globalUpdate.last
-
-  /** Frobenius norm of the step between consecutive centroid sets (MDS-WKL-012). */
-  override def change(previous: Array[Double], next: Array[Double]): Double =
-    math.sqrt(previous.indices.iterator.map(i => math.pow(next(i) - previous(i), 2)).sum)
 }
-
-/** The points of one Spark partition in one row-major array, which avoids an object per point. */
-private[examples] final case class Block(values: Array[Double], rows: Int)
 
 private[examples] final class KMeansData(blocks: RDD[Block], d: Int, k: Int) extends DriverData {
   override val rows: Long = blocks.map(_.rows.toLong).collect().sum
@@ -50,7 +50,7 @@ private[examples] final class KMeansData(blocks: RDD[Block], d: Int, k: Int) ext
     val wanted = math.max(10 * k, 200)
     val dimensions = d
     // Uniform sample of each block; the driver then thins it to the wanted size.
-    val sample = KMeansData.collect(blocks) { (index, block) =>
+    val sample = Block.collect(blocks) { (index, block) =>
       val random = new Random(seed + 31L * index)
       random
         .shuffle((0 until block.rows).toVector)
@@ -65,16 +65,10 @@ private[examples] final class KMeansData(blocks: RDD[Block], d: Int, k: Int) ext
   override def localUpdate(state: Array[Double]): Array[Double] = {
     require(state.length == k * d, s"state has ${state.length} values, expected $k x $d")
     val (clusters, dimensions) = (k, d)
-    val parts = KMeansData.collect(blocks) { (_, block) =>
+    val parts = Block.collect(blocks) { (_, block) =>
       KMeansData.accumulate(block, state, clusters, dimensions)
     }
-    // Added in partition order, so the result does not depend on which task finishes first.
-    val total = new Array[Double](state.length + k + 1)
-    parts.foreach { part =>
-      var i = 0
-      while (i < total.length) { total(i) += part(i); i += 1 }
-    }
-    total
+    Block.sum(parts)
   }
 
   override def close(): Unit = { blocks.unpersist(blocking = false); () }
@@ -82,34 +76,11 @@ private[examples] final class KMeansData(blocks: RDD[Block], d: Int, k: Int) ext
 
 private[examples] object KMeansData {
   def load(spark: SparkContext, partition: Path, k: Int): DriverData = {
-    val lines = spark.textFile(partition.toUri.toString)
-    // The first line fixes the column count; lines that differ are dropped.
-    val d = lines.take(1).headOption.map(_.split(",", -1).length).getOrElse(0)
-    val blocks = lines
-      .mapPartitions { it =>
-        val values = Array.newBuilder[Double]
-        var rows = 0
-        it.foreach(line => parse(line, d).foreach { point => values ++= point; rows += 1 })
-        Iterator.single(Block(values.result(), rows))
-      }
-      .persist(StorageLevel.MEMORY_AND_DISK)
+    val (blocks, d) = Block.load(spark, partition)
     val data = new KMeansData(blocks, d, k)
     if (data.rows == 0) throw new IllegalArgumentException(s"$partition has no usable rows")
     data
   }
-
-  /** The point on this line, or None if it is not `d` finite numbers. */
-  def parse(line: String, d: Int): Option[Array[Double]] = {
-    val fields = line.split(",", -1)
-    if (fields.length != d) None
-    else
-      try Some(fields.map(_.trim.toDouble)).filter(_.forall(v => !v.isNaN && !v.isInfinite))
-      catch { case _: NumberFormatException => None }
-  }
-
-  /** Runs `f` on each block with its index and returns the results in partition order. */
-  def collect[A: ClassTag](blocks: RDD[Block])(f: (Int, Block) => A): Array[A] =
-    blocks.mapPartitionsWithIndex((index, it) => it.map(f(index, _))).collect()
 
   def accumulate(block: Block, centroids: Array[Double], k: Int, d: Int): Array[Double] = {
     val out = new Array[Double](k * d + k + 1)

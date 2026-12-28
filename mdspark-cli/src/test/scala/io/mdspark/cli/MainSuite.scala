@@ -20,5 +20,14 @@ class MainSuite extends munit.FunSuite {
     assert(error(minimal ++ Seq("--topology", "ring"): _*).contains("ring"))
     assert(error(minimal ++ Seq("--clusters", "3"): _*).contains("--clusters"))
     assert(error(minimal :+ "--k": _*).contains("--k"))
+    assert(error(minimal ++ Seq("--lr", "0.1"): _*).contains("--lr"))
+    assert(error("run", "--workload", "logreg", "--input", "a", "--lr", "0").contains("learning"))
+  }
+
+  test("logistic regression options") {
+    val args = Seq("run", "--workload", "logreg", "--input", "in.csv")
+    val options = Main.parse(args ++ Seq("--intercept", "false"), Map.empty).toOption.get
+    assertEquals(options.workload.parameters.toMap[String, Any].apply("intercept"), false: Any)
+    assertEquals(options.job.maxIterations, 30)
   }
 }

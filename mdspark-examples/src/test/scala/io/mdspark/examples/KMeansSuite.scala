@@ -6,20 +6,12 @@ import scala.jdk.CollectionConverters._
 import scala.util.Random
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import org.apache.spark.{SparkConf, SparkContext}
 
 import io.mdspark.core.{IterativeJob, JobConfig, JobResult}
 import io.mdspark.sync.{Allreduce, InMemoryTransport}
 
-class KMeansSuite extends munit.FunSuite {
-  // One JVM allows one SparkContext, so the in-memory drivers share it.
-  private var spark: SparkContext = _
-  override def beforeAll(): Unit = spark = new SparkContext(
-    new SparkConf().setMaster("local[2]").setAppName("test").set("spark.ui.enabled", "false")
-  )
-  override def afterAll(): Unit = spark.stop()
-
-  private val resources = Paths.get(getClass.getResource("/parity").toURI)
+class KMeansSuite extends SparkSuite {
+  private val resources = Paths.get(getClass.getResource("/parity/kmeans").toURI)
 
   private def readCsv(path: Path): Array[Double] =
     Files.readAllLines(path).asScala.flatMap(_.split(",").map(_.toDouble)).toArray
@@ -60,9 +52,8 @@ class KMeansSuite extends munit.FunSuite {
       iterations = expected.get("max_iter").asInt,
       initial = Some(readCsv(resources.resolve("initial.csv")))
     )
-    val centroids =
-      expected.get("centroids").elements.asScala.flatMap(_.elements.asScala.map(_.asDouble))
-    centroids.toSeq.zip(result.state).foreach { case (e, a) => assertEqualsDouble(a, e, 1e-9) }
+    val centroids = expected.get("final_state").elements.asScala.map(_.asDouble).toSeq
+    centroids.zip(result.state).foreach { case (e, a) => assertEqualsDouble(a, e, 1e-9) }
     val shifts = expected.get("shifts").elements.asScala.map(_.asDouble).toSeq
     assertEquals(result.iterations.size, shifts.size)
     shifts.zip(result.iterations).foreach { case (e, a) => assertEqualsDouble(a.change, e, 1e-7) }
