@@ -61,7 +61,8 @@ final case class JobResult(
     finishedAtMs: Long,
     processingTime: Double,
     featureCount: Int,
-    override val iterationsRun: Int
+    override val iterationsRun: Int,
+    override val cacheOnDiskMib: Option[Double]
 ) extends FinishedRun {
   override def rowsUsed: Option[Long] = Some(totalRows)
   override def features: Option[Int] = Some(featureCount)
@@ -128,6 +129,7 @@ object IterativeJob {
       val totalTime = seconds(started)
       val processingTime = seconds(loopStarted)
       val finishedAtMs = System.currentTimeMillis()
+      val cacheOnDisk = context.map(cacheOnDiskMib)
 
       // Outside the timed section: the loop's objective belongs to the state before the last step.
       val finalUpdate = sync.sync(localUpdate(state))
@@ -149,7 +151,8 @@ object IterativeJob {
         finishedAtMs,
         processingTime,
         workload.features(state.length),
-        training.iterations
+        training.iterations,
+        cacheOnDisk
       )
       RunRecords.writeRank(config.output, workload, transport.rank, result)
       shard.left.foreach { p =>
@@ -438,6 +441,11 @@ object IterativeJob {
         Array(change, objective) ++ (if (change < config.tolerance) state else next)
     }
   }
+
+  /** The cached rows that did not fit in Spark's memory. Reading them makes every iteration slower.
+    */
+  private[mdspark] def cacheOnDiskMib(spark: SparkContext): Double =
+    spark.getRDDStorageInfo.map(_.diskSize).sum / (1024.0 * 1024.0)
 
   private def seconds(since: Long): Double = (System.nanoTime() - since) / 1e9
 }

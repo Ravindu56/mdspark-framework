@@ -32,6 +32,7 @@ final case class BatchResult(
   override def localRows: Option[Long] = None
   override def loadTimeMs: Option[Double] = None
   override def stateBytes: Option[Long] = None
+  override def cacheOnDiskMib: Option[Double] = None
   override def converged: Option[Boolean] = None
   override def iterationsRun: Int = 1
   override def finalObjective: Option[Double] = None

@@ -107,6 +107,7 @@
           "rows": { "type": ["integer", "null"], "minimum": 0 },
           "cores": { "type": "integer", "minimum": 1, "description": "Spark cores." },
           "heap_mib": { "type": "integer", "minimum": 1 },
+          "cache_on_disk_mib": { "type": ["number", "null"], "minimum": 0, "description": "Cached rows that Spark kept on disk at the end of the training. Above 0, they did not fit in the heap, and the iterations were slower for that reason. null if the workload caches nothing." },
           "requested": { "$ref": "#/$defs/limits", "description": "What the allocator asked for." },
           "enforced": { "$ref": "#/$defs/limits", "description": "Read back from the container's cgroup. null means that no limit applied." },
           "usage": {
