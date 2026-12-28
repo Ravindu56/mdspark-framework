@@ -2,7 +2,7 @@
 
 JVM-native multi-driver execution framework for Apache Spark: a root coordinator, N independent Spark drivers, per-iteration cross-driver model synchronization, and workload-aware CPU and memory allocation.
 
-> **Status: M2 in progress.** K-Means, logistic regression (synchronous Allreduce) and WordCount run over MPI, also in containers, and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
+> **Status: M3 in progress.** K-Means, logistic regression (synchronous Allreduce) and WordCount run over MPI, also in containers, and match the Python prototype ([Multi-diver-spark-architecture-prototype](https://github.com/Ravindu56/Multi-diver-spark-architecture-prototype)). See [Not built yet](#not-built-yet) for the rest.
 
 ## Quick start
 
@@ -17,6 +17,10 @@ mpirun --bind-to none --oversubscribe -np 3 bin/mdspark-rank run \
 ```
 
 Rank 0 is the coordinator and the other ranks are drivers, so `-np 3` gives two drivers. Each run writes `run_manifest.json` and one metrics CSV per rank; WordCount also writes `wordcount_result.tsv`. `SPARK_DRIVER_MEMORY` sets a driver's heap, `MDSPARK_COORDINATOR_MEMORY` the coordinator's, `SLOTS_OVERRIDE` its Spark cores, and `MPJ_SHARED_STORAGE` the folder that all ranks can read. Run `bin/mdspark-rank` without arguments for all options.
+
+### Synchronisation
+
+By default the drivers share every step (`--sync allreduce`). With `--sync fedavg --local-steps 5` each driver takes 5 steps on its own rows before the models are averaged, so an iteration in the results is one round of 5 steps. Both work with every `--topology`. See [ADR 0004](docs/adr/0004-fedavg-uses-the-global-step.md) for how to compare them.
 
 ### In containers
 
@@ -34,7 +38,7 @@ Every run, successful or not, adds one line to `runs.jsonl` in its output folder
 
 ## Not built yet
 
-- The parameter server and FedAvg
+- The parameter server
 - Checkpoints, the job file (C2) and the metrics endpoint (C4) of the [contract drafts](mdspark-api/contracts/README.md)
 - `mdspark-allocator` and `mdspark-operator`
 - Published images. Everything so far was run on one host.
@@ -93,7 +97,7 @@ The wrapper calls `libmpi` directly, so no special Open MPI build is needed ([AD
 ## Documentation
 
 - [Base specification](docs/specs/mdspark-base-spec.md): architecture, contracts, module design, evaluation plan, milestones and the 16 settled decisions.
-- `docs/adr/`: architecture decision records (0001 to 0003 so far).
+- `docs/adr/`: architecture decision records (0001 to 0004 so far).
 
 ## Contributing
 

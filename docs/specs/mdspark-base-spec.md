@@ -110,6 +110,9 @@ trait IterativeWorkload {
   def nextState(state: Array[Double], globalUpdate: Array[Double],
                 iteration: Int, maxIterations: Int): Array[Double]
   def objective(globalUpdate: Array[Double]): Double
+  // FedAvg (ADR 0004)
+  def modelUpdate(model: Array[Double], first: Array[Double], last: Array[Double]): Array[Double]
+  def averageModel(state: Array[Double], globalModelUpdate: Array[Double]): Array[Double]
   def stopRule: StopRule                       // StateChange or ObjectiveChange
 }
 
@@ -166,7 +169,7 @@ This lists the main methods; the code has the rest. State and updates are flat a
 | --- | --- | --- | --- |
 | Synchronous Allreduce | Every driver waits at a barrier each iteration; identical global state | reduce op (mean / sum); topology star (default), ring or tree | Yes (primary) |
 | Async parameter server | Drivers push updates and pull the latest state without a barrier | staleness bound s | No |
-| FedAvg | Drivers run E local steps between averaging rounds | local steps E | No |
+| FedAvg | Drivers run E local steps between averaging rounds ([ADR 0004](../adr/0004-fedavg-uses-the-global-step.md)) | local steps E (default 5); topology | No |
 
 Transports: `MpiTransport` (our own wrapper over the Open MPI C library) is the default for deployments (D6), and `InMemoryTransport` runs N drivers in one JVM for tests. `mpirun` starts every rank: the coordinator is rank 0 and the drivers are ranks 1…N. The Allreduce topology is set per job: star (gather and broadcast through the coordinator; the default), ring (each rank exchanges parts of the array with its two neighbours) or tree (pairwise sums up to the coordinator, then a broadcast) (D8). The coordinator takes part in every topology with a zero update. After the Allreduce it broadcasts the next state, so the measured sync time includes one broadcast that does not depend on the topology. Open MPI's native `allReduce` is kept as a measured comparison. A gRPC transport behind the same trait is the last-resort fallback.
 

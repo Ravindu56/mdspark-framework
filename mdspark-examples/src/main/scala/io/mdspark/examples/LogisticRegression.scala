@@ -59,6 +59,18 @@ final case class LogisticRegression(
   /** Mean log-loss, without the regularisation term. */
   override def objective(globalUpdate: Array[Double]): Double =
     globalUpdate(globalUpdate.length - 2) / globalUpdate.last
+
+  /** Every weight counts with the driver's row count. */
+  override def modelUpdate(
+      model: Array[Double],
+      first: Array[Double],
+      last: Array[Double]
+  ): Array[Double] = model.map(_ * first.last) ++ first.takeRight(2)
+
+  override def averageModel(
+      state: Array[Double],
+      globalModelUpdate: Array[Double]
+  ): Array[Double] = Array.tabulate(state.length)(globalModelUpdate(_) / globalModelUpdate.last)
 }
 
 object LogisticRegression {

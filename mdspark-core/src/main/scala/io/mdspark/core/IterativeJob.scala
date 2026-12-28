@@ -6,6 +6,10 @@ import org.apache.spark.SparkContext
 
 import io.mdspark.api.{SyncStrategy, Transport}
 
+/** @param localSteps
+  *   steps that each driver takes on its own rows before the models are averaged (FedAvg). None
+  *   shares every step (Allreduce).
+  */
 final case class JobConfig(
     input: Path,
     sharedStorage: Path,
@@ -13,10 +17,16 @@ final case class JobConfig(
     maxIterations: Int,
     tolerance: Double,
     seed: Long,
-    initialState: Option[Array[Double]] = None
-)
+    initialState: Option[Array[Double]] = None,
+    localSteps: Option[Int] = None
+) {
+  require(localSteps.forall(_ > 0), "a driver must take at least one local step")
+}
 
-/** Times in seconds. `syncTime` includes `barrierWait`, the time spent waiting for slower ranks. */
+/** One round of synchronisation. With FedAvg, `computeTime` covers all local steps of the round.
+  *
+  * Times in seconds. `syncTime` includes `barrierWait`, the time spent waiting for slower ranks.
+  */
 final case class IterationRecord(
     iteration: Int,
     computeTime: Double,
@@ -103,7 +113,11 @@ object IterativeJob {
       while (iteration < config.maxIterations && !converged) {
         iteration += 1
         val iterationStarted = System.nanoTime()
-        val update = localUpdate(state)
+        val update = config.localSteps match {
+          case Some(steps) if !coordinator =>
+            trainLocally(workload, config, state, iteration, steps, localUpdate)
+          case _ => localUpdate(state)
+        }
         val computeTime = seconds(iterationStarted)
 
         val syncStarted = System.nanoTime()
@@ -159,7 +173,9 @@ object IterativeJob {
       )
       RunRecords.writeRank(config.output, workload, transport.rank, result)
       shard.left.foreach { p =>
-        RunRecords.writeManifest(config, workload, sync.name, transport.size - 1, p, result)
+        val mode =
+          if (config.localSteps.isEmpty) sync.name else sync.name.replace("allreduce", "fedavg")
+        RunRecords.writeManifest(config, workload, mode, transport.size - 1, p, result)
       }
       result
     } finally {
@@ -185,6 +201,27 @@ object IterativeJob {
     if (length == 0) values else transport.broadcast(sync.sync(values), root = 0)
   }
 
+  /** One driver's part of a FedAvg round: the global step, applied `steps` times to this driver's
+    * rows alone. All steps of a round use the round's number, and so the same learning rate.
+    */
+  private def trainLocally(
+      workload: IterativeWorkload,
+      config: JobConfig,
+      state: Array[Double],
+      round: Int,
+      steps: Int,
+      localUpdate: Array[Double] => Array[Double]
+  ): Array[Double] = {
+    val first = localUpdate(state)
+    var last = first
+    var model = workload.nextState(state, last, round, config.maxIterations)
+    (1 until steps).foreach { _ =>
+      last = localUpdate(model)
+      model = workload.nextState(model, last, round, config.maxIterations)
+    }
+    workload.modelUpdate(model, first, last)
+  }
+
   /** The change, the objective at `state`, and the next state, in one array. */
   private def decide(
       workload: IterativeWorkload,
@@ -195,7 +232,9 @@ object IterativeJob {
       iteration: Int
   ): Array[Double] = {
     val objective = workload.objective(global)
-    def next = workload.nextState(state, global, iteration, config.maxIterations)
+    def next =
+      if (config.localSteps.isDefined) workload.averageModel(state, global)
+      else workload.nextState(state, global, iteration, config.maxIterations)
     workload.stopRule match {
       case StopRule.StateChange =>
         val stepped = next

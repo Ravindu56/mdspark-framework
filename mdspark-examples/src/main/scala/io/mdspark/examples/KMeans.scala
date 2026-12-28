@@ -33,7 +33,9 @@ final case class KMeans(k: Int) extends IterativeWorkload {
       globalUpdate: Array[Double],
       iteration: Int,
       maxIterations: Int
-  ): Array[Double] = {
+  ): Array[Double] = centroids(state, globalUpdate)
+
+  private def centroids(state: Array[Double], globalUpdate: Array[Double]): Array[Double] = {
     val d = state.length / k
     Array.tabulate(state.length) { i =>
       val count = globalUpdate(state.length + i / d)
@@ -42,6 +44,28 @@ final case class KMeans(k: Int) extends IterativeWorkload {
   }
 
   override def objective(globalUpdate: Array[Double]): Double = globalUpdate.last
+
+  /** Each centroid counts with the points that it was computed from, so a driver without points in
+    * a cluster does not pull that centroid. All drivers start a round from the same centroids, so
+    * cluster `i` is the same cluster everywhere and needs no matching.
+    */
+  override def modelUpdate(
+      model: Array[Double],
+      first: Array[Double],
+      last: Array[Double]
+  ): Array[Double] = {
+    val d = model.length / k
+    Array.tabulate(last.length) { i =>
+      if (i < model.length) model(i) * last(model.length + i / d)
+      else if (i < last.length - 1) last(i)
+      else first(i)
+    }
+  }
+
+  override def averageModel(
+      state: Array[Double],
+      globalModelUpdate: Array[Double]
+  ): Array[Double] = centroids(state, globalModelUpdate)
 }
 
 private[examples] final class KMeansData(blocks: RDD[Block], d: Int, k: Int) extends DriverData {
