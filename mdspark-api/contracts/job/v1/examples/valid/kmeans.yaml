@@ -6,5 +6,5 @@ spec:
   data: { uri: "file:///data/input/kmeans-1g.csv", format: csv }
   drivers: 4
   sync: { strategy: allreduce, topology: star, checkpointEvery: 5 }
-  allocation: { mode: predicted, fallback: { cpu: 2, memoryMib: 2048 } }
+  allocation: { mode: predicted, coresPerDriver: 2, fallback: { cpu: 2, memoryMib: 2048 } }
   experiment: { id: E2-kmeans-scaling, repeat: 3, pilot: true }

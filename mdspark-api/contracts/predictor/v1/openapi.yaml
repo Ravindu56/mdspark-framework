@@ -111,7 +111,7 @@ components:
           description: Size of the whole dataset, not of one partition.
         rows: { type: integer, minimum: 0, description: Rows of the whole dataset. }
         features: { type: integer, minimum: 0, description: Feature columns. 0 for text. }
-        iterations: { type: integer, minimum: 1, description: Planned iteration limit. 1 for batch. }
+        iterations: { type: integer, minimum: 1, description: 'Planned limit of passes over the data: iterations, or rounds times local steps with fedavg. 1 for batch.' }
         k: { type: integer, minimum: 1, description: Clusters. Required when `algorithm` is kmeans. }
         drivers: { type: integer, minimum: 1, description: Drivers, without the coordinator. }
         cores_per_driver: { type: integer, minimum: 1, description: Planned Spark cores per driver. }
