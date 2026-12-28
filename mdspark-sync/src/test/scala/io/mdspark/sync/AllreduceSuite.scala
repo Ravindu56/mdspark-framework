@@ -1,5 +1,7 @@
 package io.mdspark.sync
 
+import io.mdspark.api.Transport
+
 class AllreduceSuite extends munit.FunSuite {
   Allreduce.Topologies.foreach { topology =>
     test(s"$topology gives every rank the sum") {
@@ -33,6 +35,22 @@ class AllreduceSuite extends munit.FunSuite {
       }
     }
     assertEquals(error.getMessage, "boom")
+  }
+
+  test("a rank that arrives after a failure does not wait") {
+    val calls = Seq[Transport => Any](_.barrier(), _.receive(1, 0), _.allreduceSum(Array(1.0)))
+    calls.foreach { call =>
+      val ranks = InMemoryTransport.create(2)
+      ranks(0).abort(1)
+      val late = new Thread(() =>
+        try { call(ranks(1)); () }
+        catch { case _: IllegalStateException => () }
+      )
+      late.setDaemon(true)
+      late.start()
+      late.join(5000)
+      assert(!late.isAlive, "the late rank is still waiting")
+    }
   }
 
   test("broadcast sends the root's values and bytes") {

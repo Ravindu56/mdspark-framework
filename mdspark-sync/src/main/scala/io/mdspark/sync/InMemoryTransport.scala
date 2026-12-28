@@ -1,16 +1,52 @@
 package io.mdspark.sync
 
-import java.util.concurrent.{CyclicBarrier, LinkedBlockingQueue}
+import java.util.concurrent.LinkedBlockingQueue
+
+import scala.collection.mutable
 
 import io.mdspark.api.Transport
 
 /** N ranks as threads of one JVM, for tests. */
 object InMemoryTransport {
+
+  /** State of one job. An abort is permanent: it also fails ranks that arrive after it. */
   private final class Shared(val size: Int) {
-    val barrier = new CyclicBarrier(size)
     val slots = new Array[AnyRef](size)
-    val queues: Array[Array[LinkedBlockingQueue[Array[Double]]]] =
-      Array.fill(size, size)(new LinkedBlockingQueue[Array[Double]]())
+    private val queues = Array.fill(size, size)(mutable.Queue.empty[Array[Double]])
+    private var arrived = 0
+    private var round = 0L
+    private var aborted = false
+
+    private def waitUntil(ready: => Boolean): Unit = {
+      while (!ready && !aborted) wait()
+      if (!ready) throw new IllegalStateException("the job was aborted")
+    }
+
+    def barrier(): Unit = synchronized {
+      if (aborted) throw new IllegalStateException("the job was aborted")
+      val current = round
+      arrived += 1
+      if (arrived == size) {
+        arrived = 0
+        round += 1
+        notifyAll()
+      } else waitUntil(round != current)
+    }
+
+    def put(values: Array[Double], source: Int, dest: Int): Unit = synchronized {
+      queues(source)(dest).enqueue(values)
+      notifyAll()
+    }
+
+    def take(source: Int, dest: Int): Array[Double] = synchronized {
+      waitUntil(queues(source)(dest).nonEmpty)
+      queues(source)(dest).dequeue()
+    }
+
+    def abort(): Unit = synchronized {
+      aborted = true
+      notifyAll()
+    }
   }
 
   def create(size: Int): IndexedSeq[Transport] = {
@@ -49,9 +85,9 @@ object InMemoryTransport {
     /** Every rank publishes a value, then reads all of them. */
     private def exchange[A](value: AnyRef)(read: Array[AnyRef] => A): A = {
       shared.slots(rank) = value
-      shared.barrier.await()
+      shared.barrier()
       val result = read(shared.slots)
-      shared.barrier.await()
+      shared.barrier()
       result
     }
 
@@ -74,16 +110,16 @@ object InMemoryTransport {
       exchange(bytes)(_(root).asInstanceOf[Array[Byte]].clone())
 
     override def send(values: Array[Double], dest: Int): Unit =
-      shared.queues(rank)(dest).put(values.clone())
+      shared.put(values.clone(), rank, dest)
 
     override def receive(length: Int, source: Int): Array[Double] = {
-      val values = shared.queues(source)(rank).take()
+      val values = shared.take(source, rank)
       require(values.length == length, s"expected $length values, got ${values.length}")
       values
     }
 
-    override def barrier(): Unit = { shared.barrier.await(); () }
-    override def abort(code: Int): Unit = shared.barrier.reset()
+    override def barrier(): Unit = shared.barrier()
+    override def abort(code: Int): Unit = shared.abort()
     override def close(): Unit = barrier()
   }
 }
