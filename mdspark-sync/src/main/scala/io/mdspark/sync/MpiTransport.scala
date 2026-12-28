@@ -54,13 +54,35 @@ final class MpiTransport extends Transport {
   }
 
   override def send(values: Array[Double], dest: Int): Unit = native { arena =>
-    MpiLibrary.send(arena.allocateFrom(JAVA_DOUBLE, values: _*), values.length, dest, Tag)
+    MpiLibrary.send(
+      arena.allocateFrom(JAVA_DOUBLE, values: _*),
+      values.length,
+      MpiLibrary.DoubleType,
+      dest,
+      Tag
+    )
   }
 
   override def receive(length: Int, source: Int): Array[Double] = native { arena =>
     val buffer = arena.allocate(JAVA_DOUBLE, length.toLong)
-    MpiLibrary.receive(buffer, length, source, Tag)
+    MpiLibrary.receive(buffer, length, MpiLibrary.DoubleType, source, Tag)
     buffer.toArray(JAVA_DOUBLE)
+  }
+
+  override def sendBytes(bytes: Array[Byte], dest: Int): Unit = native { arena =>
+    val length = arena.allocateFrom(JAVA_INT, bytes.length)
+    MpiLibrary.send(length, JAVA_INT.byteSize().toInt, MpiLibrary.ByteType, dest, Tag)
+    val buffer = arena.allocateFrom(JAVA_BYTE, bytes: _*)
+    MpiLibrary.send(buffer, bytes.length, MpiLibrary.ByteType, dest, Tag)
+  }
+
+  override def receiveBytes(source: Int): Array[Byte] = native { arena =>
+    val length = arena.allocate(JAVA_INT)
+    MpiLibrary.receive(length, JAVA_INT.byteSize().toInt, MpiLibrary.ByteType, source, Tag)
+    val count = length.get(JAVA_INT, 0L)
+    val buffer = arena.allocate(JAVA_BYTE, count.toLong)
+    MpiLibrary.receive(buffer, count, MpiLibrary.ByteType, source, Tag)
+    buffer.toArray(JAVA_BYTE)
   }
 
   override def barrier(): Unit = native(_ => MpiLibrary.barrier())

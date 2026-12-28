@@ -22,6 +22,10 @@ trait Transport {
   /** Receives exactly `length` values from `source`. */
   def receive(length: Int, source: Int): Array[Double]
 
+  /** Pairs with `receiveBytes`, which learns the length from the message. */
+  def sendBytes(bytes: Array[Byte], dest: Int): Unit
+  def receiveBytes(source: Int): Array[Byte]
+
   def barrier(): Unit
 
   /** Ends every rank of the job. Call this, never `close`, after an error: the other ranks may be

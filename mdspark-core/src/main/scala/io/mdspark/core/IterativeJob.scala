@@ -1,7 +1,6 @@
 package io.mdspark.core
 
-import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.Path
 
 import org.apache.spark.SparkContext
 
@@ -50,35 +49,15 @@ object IterativeJob {
       config: JobConfig,
       spark: () => SparkContext
   ): JobResult = {
-    require(transport.size >= 2, "a job needs a coordinator and at least one driver (2 ranks)")
     val coordinator = transport.rank == 0
     val started = System.nanoTime()
-
-    val partitions =
-      if (coordinator)
-        Some(Partitioner.split(config.input, transport.size - 1, config.sharedStorage))
-      else None
-    val paths = new String(
-      transport.broadcastBytes(
-        partitions.fold(Array.emptyByteArray)(_.files.mkString("\n").getBytes(UTF_8)),
-        root = 0
-      ),
-      UTF_8
-    ).split('\n')
-
-    val data =
-      if (coordinator) None
-      else {
-        val path = Paths.get(paths(transport.rank - 1))
-        require(
-          Files.exists(path),
-          s"$path is not visible on rank ${transport.rank}: is the storage shared?"
-        )
-        val context = spark()
-        val loadStarted = System.nanoTime()
-        val loaded = workload.load(context, path)
-        Some((loaded, seconds(loadStarted)))
-      }
+    val shard = Shards.distribute(transport, config.input, config.sharedStorage)
+    val data = shard.toOption.map { path =>
+      val context = spark()
+      val loadStarted = System.nanoTime()
+      val loaded = workload.load(context, path)
+      (loaded, seconds(loadStarted))
+    }
 
     try {
       val statistics = shareStatistics(transport, sync, data.map(_._1))
@@ -153,13 +132,13 @@ object IterativeJob {
         totalTime
       )
       RunRecords.writeRank(config.output, workload, transport.rank, result)
-      partitions.foreach { p =>
+      shard.left.foreach { p =>
         RunRecords.writeManifest(config, workload, sync.name, transport.size - 1, p, result)
       }
       result
     } finally {
       data.foreach(_._1.close())
-      if (coordinator) partitions.foreach(Partitioner.remove)
+      shard.left.foreach(Partitioner.remove)
     }
   }
 

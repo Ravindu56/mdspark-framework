@@ -38,7 +38,12 @@ class AllreduceSuite extends munit.FunSuite {
   }
 
   test("a rank that arrives after a failure does not wait") {
-    val calls = Seq[Transport => Any](_.barrier(), _.receive(1, 0), _.allreduceSum(Array(1.0)))
+    val calls = Seq[Transport => Any](
+      _.barrier(),
+      _.receive(1, 0),
+      _.receiveBytes(0),
+      _.allreduceSum(Array(1.0))
+    )
     calls.foreach { call =>
       val ranks = InMemoryTransport.create(2)
       ranks(0).abort(1)

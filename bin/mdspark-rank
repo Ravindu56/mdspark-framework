@@ -3,7 +3,9 @@
 #   mpirun --bind-to none -np <1 + drivers> bin/mdspark-rank run --workload kmeans --input FILE
 #
 # SPARK_DRIVER_MEMORY sets a driver's heap (480m, 1g, or a number of MB). Default: 75% of RAM
-# divided by the number of drivers, at least 512 MB. The coordinator (rank 0) holds no data.
+# divided by the number of drivers, at least 512 MB. The coordinator (rank 0) loads no
+# data; MDSPARK_COORDINATOR_MEMORY sets its heap (default 256m). A word count needs more when
+# there are millions of distinct words.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lib="${MDSPARK_LIB:-$here/target/stage/lib}"
@@ -21,7 +23,7 @@ else
   heap_mb=$(( total_mb * 3 / 4 / (drivers > 0 ? drivers : 1) ))
   heap="$(( heap_mb > 512 ? heap_mb : 512 ))m"
 fi
-[ "$rank" = 0 ] && heap=256m
+[ "$rank" = 0 ] && heap="${MDSPARK_COORDINATOR_MEMORY:-256m}"
 
 # Recorded in the run manifest. Images have no git checkout and set the variable themselves.
 export MDSPARK_GIT_COMMIT="${MDSPARK_GIT_COMMIT:-$(git -C "$here" describe --always --dirty 2>/dev/null || echo unknown)}"
